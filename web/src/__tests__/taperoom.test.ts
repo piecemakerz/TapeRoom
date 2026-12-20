@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BreakDiagnosis } from '../components/BreakDiagnosis';
+import { CoachBriefActions } from '../components/CoachBriefActions';
+import { FearlessPlanner } from '../components/FearlessPlanner';
+import { RiftCanvas } from '../components/RiftCanvas';
 import {
   MAP_SIZE,
   computeFearlessPlan,
@@ -10,6 +16,7 @@ import {
 } from '../data/interpolation';
 import { computeLiftPp, formatLiftPp, pickTopLiftBreak, summarizePitSetup, timingWindowForSec } from '../lib/breakLift';
 import { createCoachBrief, selectOpponentEvidence } from '../lib/coachBrief';
+import { getHomeProfile, getSeriesLocks } from '../lib/draft';
 import {
   buildPlayerTelemetry,
   distanceToPit,
@@ -17,9 +24,124 @@ import {
   getRecentPlayerTrail,
   nearestObjectivePit,
 } from '../lib/riftTelemetry';
-import { filterTurningPointClips, getLinkedFilmContext, getObjectiveSeekTime } from '../lib/filmRoom';
+import {
+  dedupeObjectiveEvents,
+  filterTurningPointClips,
+  getFocusedClips,
+  getLinkedFilmContext,
+  getObjectiveSeekTime,
+  getTimelineSeekTime,
+  selectFocusClip,
+  shouldResetChampionLocks,
+} from '../lib/filmRoom';
 import type { FearlessPlanResult } from '../data/interpolation';
 import type { BreakBreakdown, ClipFrame, TeamProfile, TurningPointClip } from '../types';
+
+const makeUiProfile = (teamId: string, name: string): TeamProfile => ({
+  teamId,
+  name,
+  isLcs2026: true,
+  events: ['LCS Split 3'],
+  recentDate: '2026-10-01',
+  games: 20,
+  wins: 10,
+  winRatePct: 50,
+  blueWinRatePct: 50,
+  redWinRatePct: 50,
+  lead15ConversionPct: null,
+  lead15Sample: 0,
+  deficit15ComebackPct: null,
+  deficit15Sample: 0,
+  avgBaronPowerPlay: 0,
+  baronSample: 0,
+  avgEndVision: null,
+  avgForwardPct: null,
+  avgPitSetupDelta: -1.3,
+  avgPitSetupDeltaWhenGaining: 1.0,
+  outnumberedBreakPct: 40,
+  leagueOutnumberedBreakPct: 25,
+  pitBreakSample: 4,
+  pitGainSample: 3,
+  totalBreaksAgainst: 4,
+  totalBreaksCaused: 3,
+  breakBreakdown: [{
+    breakType: 'BARON_SETUP_COLLAPSE',
+    label: 'Baron setup collapse',
+    short: 'Baron collapse',
+    count: 2,
+    sharePct: 50,
+    leagueSharePct: 30,
+    liftPp: 20,
+    avgGoldSwing: -4200,
+    counterArchetype: 'Long-range engage denial',
+    draftAction: 'Prioritize disengage and objective control.',
+  }],
+  timingBreakdown: [
+    { window: '14-22m', count: 1, sharePct: 25 },
+    { window: '22-32m', count: 2, sharePct: 50 },
+    { window: '32m+', count: 1, sharePct: 25 },
+  ],
+  topChampions: [{ champion: 'Azir', role: 'MID', picks: 8, wins: 5, winRatePct: 62.5, bansAgainst: 4 }],
+  rosterPools: [],
+});
+
+const makeUiClip = (): TurningPointClip => ({
+  clipId: 'ui-break',
+  seriesId: 'series-ui',
+  gameId: 'game-ui',
+  gameNumber: 2,
+  event: 'LCS Split 3',
+  stage: 'Playoffs',
+  date: '2026-10-01',
+  patch: '16.1',
+  durationSec: 3600,
+  startSec: 1800,
+  inflectionSec: 1825,
+  endSec: 1860,
+  impactScore: 0.9,
+  leadFlip: true,
+  breakType: 'BARON_SETUP_COLLAPSE',
+  breakLabel: 'Baron setup collapse',
+  counterArchetype: 'Long-range engage denial',
+  draftAction: 'Prioritize disengage and objective control.',
+  headline: 'Lost Baron control before the fight',
+  eventSummary: 'Baron setup',
+  diagnosis: ['Red arrived outnumbered at the river.'],
+  blueTeam: { id: 'blue-ui', name: 'Blue Harbor', won: true },
+  redTeam: { id: 'rival-ui', name: 'Rival Five', won: false },
+  breakingTeamId: 'rival-ui',
+  breakingTeamName: 'Rival Five',
+  breakingSide: 'red',
+  gainingTeamId: 'blue-ui',
+  gainingTeamName: 'Blue Harbor',
+  gainingSide: 'blue',
+  goldBeforeBreaking: 32000,
+  goldAfterBreaking: 27000,
+  goldSwingBreaking: -5000,
+  geoMeta: { focusPit: 'BARON', blueSetupCount: 2, redSetupCount: 1 },
+  roster: [{ id: 'r1', name: 'Ace', champion: 'Azir', role: 'MID', side: 'red' }],
+  towers: [],
+  frames: [{
+    t: 1800,
+    bg: 32000,
+    rg: 35000,
+    bv: 42,
+    rv: 37,
+    bf: 31,
+    rf: 28,
+    p: [['r1', 'r', 4936, 10388, 1, 2, 1]],
+  }],
+  events: [{
+    t: 1830,
+    kind: 'BARON',
+    teamId: 'blue-ui',
+    side: 'blue',
+    actorId: 'b1',
+    actorName: 'Blue Harbor',
+    x: 4936,
+    y: 10388,
+  }],
+});
 
 describe('TapeRoom 2D replay interpolation & Fearless counter math', () => {
   it('projects Blue base to bottom-left and Red base to top-right', () => {
@@ -144,6 +266,7 @@ describe('film-room quick filters and linked context', () => {
       clipId: 'flip-baron',
       blueTeam: { id: 'blue' },
       redTeam: { id: 'rival' },
+      breakingTeamId: 'rival',
       leadFlip: true,
       breakType: 'BARON_SETUP_COLLAPSE',
     },
@@ -151,6 +274,7 @@ describe('film-room quick filters and linked context', () => {
       clipId: 'flip-dragon',
       blueTeam: { id: 'blue' },
       redTeam: { id: 'other' },
+      breakingTeamId: 'blue',
       leadFlip: true,
       breakType: 'DRAGON_SETUP_LOSS',
     },
@@ -158,6 +282,7 @@ describe('film-room quick filters and linked context', () => {
       clipId: 'baron-no-flip',
       blueTeam: { id: 'other' },
       redTeam: { id: 'rival' },
+      breakingTeamId: 'other',
       leadFlip: false,
       breakType: 'BARON_SETUP_COLLAPSE',
     },
@@ -180,10 +305,48 @@ describe('film-room quick filters and linked context', () => {
     ).toEqual([]);
   });
 
+  it('keeps opponent focus separate from a match filter that can match either side', () => {
+    expect(
+      filterTurningPointClips(clips, { teamId: 'rival', leadFlipsOnly: false, breakType: 'ALL' }),
+    ).toHaveLength(2);
+    expect(getFocusedClips(clips, 'rival').map((clip) => clip.clipId)).toEqual([
+      'flip-baron',
+    ]);
+  });
+
+  it('retains the selected opponent clip, then falls back only to that opponent or none', () => {
+    expect(selectFocusClip(clips, 'rival', 'baron-no-flip')?.clipId).toBe('flip-baron');
+    expect(selectFocusClip(clips, 'other-team', 'flip-baron')).toBeNull();
+  });
+
+  it('preserves manual champion locks between same-opponent tapes and clears them across opponents', () => {
+    expect(shouldResetChampionLocks('rival', 'rival')).toBe(false);
+    expect(shouldResetChampionLocks('rival', 'another-team')).toBe(true);
+  });
+
   it('seeks two seconds before an objective event while clamping to the clip bounds', () => {
     expect(getObjectiveSeekTime(125, 100, 160)).toBe(123);
     expect(getObjectiveSeekTime(101, 100, 160)).toBe(100);
     expect(getObjectiveSeekTime(200, 100, 160)).toBe(160);
+  });
+
+  it('deduplicates Dragon labels near Elder Dragon while retaining separate dragon objectives', () => {
+    const events = [
+      { kind: 'DRAGON', t: 120, side: 'blue' },
+      { kind: 'ELDER_DRAGON', t: 122, side: 'blue' },
+      { kind: 'DRAGON', t: 130, side: 'red' },
+    ] as TurningPointClip['events'];
+    expect(dedupeObjectiveEvents(events).map((event) => event.kind)).toEqual([
+      'ELDER_DRAGON',
+      'DRAGON',
+    ]);
+  });
+
+  it('maps timeline pointer positions to clamped clip times', () => {
+    expect(getTimelineSeekTime(12, 512, 100, 200)).toBe(100);
+    expect(getTimelineSeekTime(256, 512, 100, 200)).toBe(150);
+    expect(getTimelineSeekTime(600, 512, 100, 200)).toBe(200);
+    expect(getTimelineSeekTime(80, 512, 100, 100)).toBe(100);
   });
 
   it('creates linked-film context only for the matching breaking team', () => {
@@ -191,6 +354,9 @@ describe('film-room quick filters and linked context', () => {
       clipId: 'linked-clip',
       breakingTeamId: 'rival',
       breakingTeamName: 'Rival Five',
+      event: 'Spring Split · Round 1',
+      gameNumber: 2,
+      headline: 'Lost Baron control before the fight',
       breakLabel: 'Baron setup collapse',
       inflectionSec: 1800,
       goldSwingBreaking: -3200,
@@ -198,6 +364,9 @@ describe('film-room quick filters and linked context', () => {
     expect(getLinkedFilmContext(clip, 'rival')).toMatchObject({
       clipId: 'linked-clip',
       breakingTeamName: 'Rival Five',
+      event: 'Spring Split · Round 1',
+      gameNumber: 2,
+      headline: 'Lost Baron control before the fight',
       breakLabel: 'Baron setup collapse',
       inflectionSec: 1800,
       goldSwingBreaking: -3200,
@@ -438,5 +607,173 @@ describe('opponent coach brief', () => {
     });
     expect(brief.markdown).toContain('No turning-point diagnosis matched this opponent.');
     expect(brief.markdown).not.toContain('Rival Five split before Baron');
+  });
+});
+
+describe('editorial studio rendering', () => {
+  const opponent = makeUiProfile('rival-ui', 'Rival Five');
+  const c9Profile: TeamProfile = {
+    ...makeUiProfile('c9-ui', 'Cloud9 Kia'),
+    rosterPools: [{
+      playerId: 'c9-mid',
+      name: 'Loki',
+      role: 'MID',
+      games: 8,
+      champions: [{ champion: 'Syndra', picks: 4, wins: 3, winRatePct: 75 }],
+    }],
+  };
+  const clip = makeUiClip();
+  const plan = computeFearlessPlan(opponent, c9Profile, new Set());
+  const simulationOff = { simulateLocks: false, simulatedChampions: [], onSimulateChange: () => undefined };
+
+  it('keeps manual locks separate when changing games, previewing or disabling simulated burns', () => {
+    const manual = ['Syndra'];
+    expect(getSeriesLocks(opponent, c9Profile, manual, 1, true).effective).toEqual(manual);
+    expect(getSeriesLocks(opponent, c9Profile, manual, 5, false).effective).toEqual(manual);
+    const preview = getSeriesLocks(opponent, c9Profile, manual, 3, true);
+    expect(preview).toEqual({ simulated: ['Azir'], effective: ['Syndra', 'Azir'] });
+    expect(getSeriesLocks(opponent, c9Profile, ['Azir'], 2, true).simulated).toEqual([]);
+    expect(manual).toEqual(['Syndra']);
+    expect(getHomeProfile([opponent])).toBeUndefined();
+    expect(computeFearlessPlan(opponent, c9Profile, new Set(preview.effective)).targetBans).toEqual([]);
+  });
+
+  it('exports ban risk, not a counter order, and distinguishes simulated locks from manual locks', () => {
+    const brief = createCoachBrief({
+      opponent: c9Profile, clip: null, selfScout: true, seriesGame: 2,
+      plan: computeFearlessPlan(c9Profile, c9Profile, new Set(['Azir'])),
+      lockedChampions: [], simulatedChampions: ['Azir'], licenseNotice: 'GRID',
+    });
+    expect(brief.markdown).toContain('**Self-scout:** Cloud9 Kia');
+    expect(brief.markdown).toContain('No matching self-scout clip available');
+    expect(brief.markdown).toContain('Simulated only: Azir');
+    expect(brief.markdown).toContain('Likely bans against us');
+    expect(brief.markdown).not.toContain('Priority target bans');
+  });
+
+  it('renders the Counter-Macro ban preview and both collapsible evidence drawers', () => {
+    const markup = renderToStaticMarkup(createElement(BreakDiagnosis, {
+      clip,
+      breakingProfile: opponent,
+      targetBans: plan.targetBans,
+      onJumpToEvent: () => undefined,
+      onOpenFearlessPlan: () => undefined,
+    }));
+
+    expect(markup).toContain('Counter-Macro Draft Lever');
+    expect(markup).toContain('Open Fearless Draft');
+    expect(markup).toContain('Azir');
+    expect(markup).toContain('Team break share compared with league baseline');
+    expect(markup).toContain('Outnumbered at −15s');
+    expect(markup).toContain('metric-bar-fill baseline');
+    expect(markup).toContain('Window event feed');
+    expect(markup).toContain('Inferred lineups · 5v5');
+    expect(markup).toContain('Lost Baron control before the fight');
+    expect(markup).toContain('Why it broke');
+    expect(markup).toContain('Supporting metrics');
+    expect(markup.indexOf('Why it broke')).toBeLessThan(markup.indexOf('Counter-Macro Draft Lever'));
+    expect(markup.indexOf('Open Fearless Draft')).toBeLessThan(markup.indexOf('Supporting metrics'));
+    expect(markup).toContain('not this clip');
+  });
+
+  it('distinguishes self-scouting from a counter draft in the planner', () => {
+    const markup = renderToStaticMarkup(createElement(FearlessPlanner, {
+      ...simulationOff,
+      teams: [opponent, c9Profile], clips: [], selectedTeamId: c9Profile.teamId,
+      plan: computeFearlessPlan(c9Profile, c9Profile, new Set()),
+      seriesGame: 1, lockedChampions: [], onWatchClip: () => undefined,
+      onLockedChampionsChange: () => undefined, onSeriesGameChange: () => undefined,
+    }));
+    expect(markup).not.toContain('Counter Cloud9 Kia');
+    expect(markup).toContain('Self-scout');
+    expect(markup).toContain('Likely bans against us');
+    expect(markup).toContain('Syndra');
+  });
+
+  it('names both brief actions in the command row', () => {
+    const brief = createCoachBrief({ opponent, clip, plan, seriesGame: 1, lockedChampions: [], licenseNotice: 'GRID' });
+    const markup = renderToStaticMarkup(createElement(CoachBriefActions, { brief }));
+    expect(markup).toContain('Copy Brief');
+    expect(markup).toContain('Print Brief');
+  });
+
+  it('renders linked Fearless series controls, target bans, role pools, and live map telemetry', () => {
+    const plannerMarkup = renderToStaticMarkup(createElement(FearlessPlanner, {
+      ...simulationOff,
+      teams: [opponent, c9Profile],
+      clips: [clip],
+      selectedTeamId: opponent.teamId,
+      onWatchClip: () => undefined,
+      lockedChampions: [],
+      seriesGame: 2,
+      plan,
+      linkedFilmContext: getLinkedFilmContext(clip, opponent.teamId),
+      onBackToLinkedClip: () => undefined,
+      onLockedChampionsChange: () => undefined,
+      onSeriesGameChange: () => undefined,
+    }));
+    const stageMarkup = renderToStaticMarkup(createElement(RiftCanvas, {
+      clip,
+      currentTime: clip.startSec,
+      showTrails: true,
+      showNames: true,
+      showZones: true,
+      onToggleTrails: () => undefined,
+      onToggleNames: () => undefined,
+      onToggleZones: () => undefined,
+    }));
+
+    expect(plannerMarkup).toContain('LINKED FROM 60S FILM');
+    expect(plannerMarkup).toContain('G1');
+    expect(plannerMarkup).toContain('G5');
+    expect(plannerMarkup).toContain('Priority Target Bans');
+    expect(plannerMarkup).toContain('Cloud9 Kia Proven Pool Remaining');
+    expect(stageMarkup).toContain('ALIVE');
+    expect(stageMarkup).toContain('VISION');
+    expect(stageMarkup).toContain('FWD');
+    expect(stageMarkup).toContain('BARON PIT');
+    expect(stageMarkup).toContain('class="champion-label"');
+    expect(stageMarkup).toContain('SETUP −25s');
+  });
+
+  it('keeps all player controls when labels collide and prioritizes a single Elder event', () => {
+    const crowded = {
+      ...clip,
+      roster: ['r1', 'r2', 'r3'].map((id) => ({ ...clip.roster[0], id })),
+      frames: clip.frames.map((frame) => ({
+        ...frame,
+        p: ['r1', 'r2', 'r3'].map((id): ClipFrame['p'][number] => [id, 'r', 4936, 10388, 1, 2, 1]),
+      })),
+      events: [
+        { ...clip.events[0], kind: 'DRAGON' as const },
+        { ...clip.events[0], kind: 'ELDER_DRAGON' as const },
+      ],
+    };
+    const markup = renderToStaticMarkup(createElement(RiftCanvas, {
+      clip: crowded, currentTime: 1830, showTrails: false, showNames: true, showZones: true,
+      onToggleTrails: () => undefined, onToggleNames: () => undefined, onToggleZones: () => undefined,
+    }));
+    expect(markup.match(/class="player-token"/g)).toHaveLength(3);
+    expect((markup.match(/class="champion-label"/g) ?? []).length).toBeLessThan(3);
+    expect(markup).toContain('>ELDER DRAGON</text>');
+    expect(markup).not.toContain('>DRAGON</text>');
+  });
+
+  it('does not render a linked-film chip when there is no matched tape context', () => {
+    const markup = renderToStaticMarkup(createElement(FearlessPlanner, {
+      ...simulationOff,
+      teams: [opponent, c9Profile],
+      clips: [],
+      selectedTeamId: opponent.teamId,
+      onWatchClip: () => undefined,
+      lockedChampions: [],
+      seriesGame: 1,
+      plan,
+      linkedFilmContext: getLinkedFilmContext(undefined, opponent.teamId),
+      onLockedChampionsChange: () => undefined,
+      onSeriesGameChange: () => undefined,
+    }));
+
+    expect(markup).not.toContain('LINKED FROM 60S FILM');
   });
 });

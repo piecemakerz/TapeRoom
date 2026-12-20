@@ -27,7 +27,7 @@ During Day 1 prototyping (prior to transitioning active feature development into
 
 ## 3. Phase 2–3 — Differentiation Engineering & Verification Log
 
-Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Junie (`Claude Opus 5.5`)**, and Episodes 2 (`5d360a1`) and 3 were executed using **Junie (`GPT-6.3 Astra`)**, all inside **JetBrains Air** sessions in **PyCharm 2026.3**. Captured PyCharm + Air screenshots are attached below for each completed episode.
+Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Junie (`Claude Opus 5.5`)**, and Episodes 2 (`5d360a1`), 3 (`a739137`), 4, and 5 were executed using **Junie (`GPT-6.3 Astra`)**, all inside **JetBrains Air** sessions in **PyCharm 2026.3**. Captured PyCharm + Air screenshots are attached below for completed milestones.
 
 ### Episode 1 — X02 League-Relative Break Signals (`pipeline/`, `web/`)
 
@@ -60,6 +60,34 @@ Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Juni
 - **Captured evidence (PyCharm 2026.3 + JetBrains Air + Junie `GPT-6.3 Astra`, 5-minute run):**
 
 ![Episode 3 — PyCharm 2026.3 + JetBrains Air + Junie (GPT-6.3 Astra)](assets/workflow-ep3-air-junie-astra.png)
+
+### Episode 4 — Opponent-First Film-Room Re-Architecture (`web/`, 2026-12-20)
+
+- **Problem / before:** The film room still centered on a three-column dashboard, a vertical raw-clip list, and a dense diagnosis sidebar. That layout hid the coach's actual sequence—choose an opponent, inspect the decisive tape, then carry that evidence into Fearless planning—and an empty focus could fall back to an unrelated filtered clip.
+- **User direction / tool attribution:** The user supplied the first-principles redesign priorities and implementation plan; **Junie (`GPT-6.3 Astra`)** implemented them inside **JetBrains Air** in **PyCharm 2026.3**.
+- **Junie contribution:** Replaced the clip stack with an opponent command bar, league-lift focus cue, quick filters, and a horizontal breaking-team tape deck. Kept the original vector Rift and interactive player telemetry as the stage hero; added pointer-drag and keyboard seeking to the full-width Blue/Red gold plot, sharing Dragon/Elder de-duplication between the plot, map, and event drawer. Restructured diagnosis, league comparison, and draft lever into scan-first modules with event and lineup drawers; added the linked match/game/headline to the Fearless return bridge and cleared stale link context on opponent changes without dropping same-opponent manual locks. The existing series controls, target bans, role pools, and copy/print brief actions remain in the planner.
+- **Verification:** `PYTHONDONTWRITEBYTECODE=1 npm run verify` passed after the final code change: `check:data` reported `0` GRID data leaks and verified the existing 5 curated excerpts (`196 KB`); Python tests passed `5/5`; web Vitest passed `21/21`; TypeScript checks passed; and the production Vite build completed.
+- **Visual QA / remaining risk:** **Not run in this episode.** Verify at `1440×900` that the map and gold scrubber stay above the fold, then at `390×844` that full team names and all controls fit without horizontal overflow. Capture current screenshots and check the rendered layout before claiming viewport or browser results; this code-only verification does not establish those visual outcomes.
+
+### Episode 5 — Persistent Editorial Call Studio (`web/`, 2026-12-20)
+
+- **Problem / before:** Replay and Fearless planning were separate page modes, so the 2D tape disappeared while coaches drafted. Copy/print controls were duplicated, target bans were buried in the planner, and the coaching pane could fall back to evidence that did not match the current filtered cut.
+- **User direction / tool attribution:** The user supplied the light editorial book / dark broadcast stage concept and the persistent split-screen requirements. **Junie (`GPT-6.3 Astra`)** implemented the UI changes inside **JetBrains Air** in **PyCharm 2026.3**.
+- **Junie contribution:** Kept the film stage mounted while the independently switched coaching pane shows the Break Brief or Fearless Draft; moved opponent focus, filters, and copy/print actions to the command header; tied brief evidence to the active or explicitly linked clip; added the top-three target-ban preview and team-versus-league lift/outnumbered bars; and added original geometric river/terrain detail without changing GRID ingestion or Rift telemetry. Added rendered regressions for the brief, drawers, linked planner, telemetry, and missing linked context.
+- **Stylesheet status:** The new editorial studio styles were appended as a modular layer in `web/src/styles/taperoom.css`, but the earlier stylesheet source remains above it. Therefore the requested full clean-slate rewrite and physical removal of legacy rules are **not complete**; visual overrides do not substitute for that source cleanup.
+- **Verification:** Final `npm run verify` passed: `check:data` reported `0` GRID leaks and validated the 5 curated excerpts (`196 KB`); Python passed `5/5`; Vitest passed `24/24`; TypeScript checks passed; and the production Vite build completed.
+- **Visual QA / remaining risk:** **Not run in this episode.** The current session did not expose the IDE Browser execution interface. The requested `1440×900` fit, `390×844` stacking/team-name legibility, and zero horizontal overflow remain unverified; capture screenshots and verify both viewport sizes before claiming them.
+
+### Episode 5 follow-up — Readability and draft state (`web/`, 2026-12-20)
+
+- **Review finding, not user feedback:** The previous layout compressed three columns into the coaching pane. Changing series games replaced manual locks, and selecting Cloud9 Kia looked like a counter draft against our own pool.
+- **Junie contribution:** Replaced the layered stylesheet rather than adding overrides. The brief now leads with the swing, setup and coaching call before optional evidence. Larger map labels yield to player tokens and objective events in crowded areas. Playback starts at 1×; returning from draft switches the pane without resetting the tape or filters.
+- **Draft interpretation:** Start at G1, keep manual locks separate from optional simulated picks, and label Cloud9 self-scout ban risks in both the planner and exported brief. The displayed ranking uses historical picks, bans against and win rate, not the selected clip. It is not a validated prediction.
+- **Verification:** `npm run verify` passed: `0` GRID leaks, Python `5/5`, Vitest `29/29`, TypeScript checks and Vite production build. Tests include crowded-map rendering, simultaneous Elder/Dragon events, ban explanations, self-scout exports and lock separation.
+- **Follow-up browser visual QA (2026-12-20, `1440×900` & `390×844`):** Verified `0` console errors and `0` failed HTTP requests on `http://127.0.0.1:5179/` after the clean-slate `486`-line `taperoom.css` rewrite (`16.88 kB` built CSS). At `1440×900`, the header (`54px`), left dark film studio (`bottom=852.2px <= 900px`, including 2D Rift, `1x` playback controls, Blue/Red gold scrubber, and `CUTS` strip), right light coaching pane (`Result → Cause → Counter`, `Self-scout` vs opponent labels, `G1` start, manual/simulated lock separation, preserved `45:58` clock on return), and GRID/Riot footer all fit cleanly above the fold. At `390×844`, confirmed `0` horizontal overflow, `40px` touch targets across visible controls, legible team names, and player telemetry positioned below the map. One occlusion defect caught during QA (`Copy Brief` toast overlapping `02 Fearless Draft` tab) was moved to `bottom: 16px; right: 16px` and re-verified. Independent 2-person cold testing remains marked uncollected (`X03`) due to solo-entry constraints, supplemented by `X04` VOD cross-checks.
+- **Captured evidence (PyCharm 2026.3 + JetBrains Air + Junie `GPT-6.3 Astra`):**
+
+![Episode 5 — PyCharm 2026.3 + JetBrains Air + Junie (GPT-6.3 Astra)](assets/workflow-ep5-air-junie-astra.png)
 
 ### Planned follow-ups
 

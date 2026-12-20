@@ -10,6 +10,7 @@ import {
   projectRift,
 } from '../data/interpolation';
 import { buildPlayerTelemetry, getLiveTelemetrySummary, getRecentPlayerTrail } from '../lib/riftTelemetry';
+import { dedupeObjectiveEvents } from '../lib/filmRoom';
 import type { TurningPointClip } from '../types';
 
 interface RiftCanvasProps {
@@ -69,10 +70,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
 
   const activeEvents = useMemo(() => {
     const raw = clip.events.filter((ev) => currentTime >= ev.t - 0.5 && currentTime <= ev.t + 5.0);
-    const elderTimes = raw.filter((ev) => ev.kind === 'ELDER_DRAGON').map((ev) => ev.t);
-    return raw.filter(
-      (ev) => ev.kind !== 'DRAGON' || !elderTimes.some((et) => Math.abs(et - ev.t) <= 3),
-    );
+    return dedupeObjectiveEvents(raw);
   }, [clip.events, currentTime]);
 
   const baronPt = projectRift(BARON_COORDS.x, BARON_COORDS.y);
@@ -96,8 +94,54 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     clip.geoMeta.blueSetupCount !== undefined &&
     clip.geoMeta.redSetupCount !== undefined;
   const pitBadgePt = focusPit === 'BARON' ? baronPt : dragonPt;
-  const pitBadgeX = Math.max(54, Math.min(MAP_SIZE - 54, pitBadgePt.sx));
+  const pitBadgeX = Math.max(72, Math.min(MAP_SIZE - 72, pitBadgePt.sx));
   const pitBadgeY = Math.max(20, Math.min(MAP_SIZE - 18, pitBadgePt.sy + 94));
+  const tokens = state.players.map((player) => ({ ...player, ...projectRift(player.x, player.y) }));
+  const occupied = tokens.map(({ sx, sy }) => ({ x: sx, y: sy, w: 18, h: 18 }));
+  if (hasPitSetup) occupied.push({ x: pitBadgeX, y: pitBadgeY, w: 70, h: 16 });
+  if (showZones) {
+    occupied.push({ x: baronPt.sx, y: baronPt.sy - 22, w: 52, h: 11 });
+    occupied.push({ x: dragonPt.sx, y: dragonPt.sy + 24, w: 56, h: 11 });
+  }
+  if (activePlayerPt) {
+    occupied.push({
+      x: (activePlayerPt.sx + rotationPitPt.sx) / 2,
+      y: (activePlayerPt.sy + rotationPitPt.sy) / 2,
+      w: 32, h: 13,
+    });
+  }
+  const eventLabels = activeEvents.map((event) => {
+    const pt = projectRift(event.x, event.y);
+    const text = event.kind === 'KILL' ? `KILL ${event.actorChamp || event.actorName}` : event.kind.replace('_', ' ');
+    const w = text.length * 5.5 + 5;
+    const x = Math.max(w, Math.min(MAP_SIZE - w, pt.sx));
+    const y = [38, 64, 90, 116, 142].flatMap((offset) => [pt.sy - offset, pt.sy + offset])
+      .find((cy) => cy >= 14 && cy <= MAP_SIZE - 14 &&
+        !occupied.some((box) => Math.abs(box.x - x) < box.w + w && Math.abs(box.y - cy) < box.h + 13));
+    if (y !== undefined) occupied.push({ x, y, w, h: 13 });
+    return { event, pt, x, y, text };
+  });
+  // Reserve the selected name first. In a pile-up, keep tokens clickable rather than stacking labels.
+  const labels = showNames ? [...tokens]
+    .sort((a, b) => Number(b.id === activePlayerId) - Number(a.id === activePlayerId))
+    .map((player) => {
+      const name = rosterById.get(player.id)?.champion;
+      if (!name) return null;
+      const w = name.length * 5.8 + 9;
+      const x = Math.max(w, Math.min(MAP_SIZE - w, player.sx));
+      const offset = player.side === 'blue' ? 35 : -35;
+      const y = [player.sy + offset, player.sy - offset].find((cy) =>
+        cy >= 15 && cy <= MAP_SIZE - 15 &&
+        !occupied.some((box) => Math.abs(box.x - x) < box.w + w && Math.abs(box.y - cy) < box.h + 15),
+      );
+      if (y === undefined) return null;
+      occupied.push({ x, y, w, h: 15 });
+      return (
+        <text key={player.id} x={x} y={y + 6} className="champion-label" textAnchor="middle" fontSize="20">
+          {name}
+        </text>
+      );
+    }) : null;
   const selectedTrailPath = selectedTrail
     .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.sx.toFixed(1)} ${point.sy.toFixed(1)}`)
     .join(' ');
@@ -114,7 +158,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
 
         <div className="hud-center">
           <div className={`phase-badge ${isPreRoll ? 'preroll' : 'live'}`}>
-            {isPreRoll ? 'SETUP -15s' : 'BREAK WINDOW'}
+            {isPreRoll ? `SETUP −${Math.ceil(clip.inflectionSec - currentTime)}s` : 'BREAK WINDOW'}
           </div>
           <div className="clock-readout mono">{formatClock(currentTime)}</div>
           <div
@@ -179,7 +223,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           <rect width={MAP_SIZE} height={MAP_SIZE} fill="url(#redBaseGlow)" rx="14" />
 
           {/* Jungle Wall Regions (Original Geometric Quadrants) */}
-          <g fill="rgba(15, 23, 42, 0.72)" stroke="rgba(148, 163, 184, 0.14)" strokeWidth="1.2">
+          <g fill="#10231F" stroke="#284036" strokeWidth="1.2">
             {/* Top-left Blue Jungle */}
             <polygon points="88,210 185,112 245,250 112,355" />
             {/* Bottom-right Blue Jungle */}
@@ -190,14 +234,44 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             <polygon points="365,245 488,245 512,390 415,488" />
           </g>
 
-          {/* River Diagonal */}
+          {/* Original river banks, shallows, and center current */}
+          <path
+            d="M 96 96 Q 210 210 300 300 Q 390 390 504 504"
+            fill="none"
+            stroke="#1E3D43"
+            strokeWidth="72"
+            strokeLinecap="round"
+          />
           <path
             d="M 96 96 Q 210 210 300 300 Q 390 390 504 504"
             fill="none"
             stroke="url(#riverGrad)"
-            strokeWidth="58"
+            strokeWidth="54"
             strokeLinecap="round"
           />
+          <path
+            d="M 96 96 Q 210 210 300 300 Q 390 390 504 504"
+            fill="none"
+            stroke="rgba(147, 197, 200, 0.18)"
+            strokeWidth="1.5"
+            strokeDasharray="4 14"
+            strokeLinecap="round"
+          />
+
+          {/* Geometric brush and camp clearings keep terrain readable beneath telemetry. */}
+          <g fill="#183329" stroke="#355444" strokeWidth="1">
+            <path d="M 118 188 l 16 -18 13 20 -15 12 Z" />
+            <path d="M 158 137 l 18 -15 10 19 -15 13 Z" />
+            <path d="M 203 194 l 16 -17 13 20 -16 11 Z" />
+            <path d="M 388 394 l 18 -16 12 20 -17 13 Z" />
+            <path d="M 443 345 l 16 -18 14 19 -15 13 Z" />
+            <path d="M 475 430 l 17 -16 12 20 -16 12 Z" />
+          </g>
+          <g fill="none" stroke="rgba(143, 173, 147, 0.24)" strokeWidth="1">
+            <circle cx="178" cy="296" r="18" />
+            <circle cx="421" cy="275" r="16" />
+            <path d="M 274 132 Q 303 151 329 138 M 262 431 Q 294 407 326 427" />
+          </g>
 
           {/* Three Lanes (Top, Mid, Bot) */}
           <g fill="none" stroke="rgba(148, 163, 184, 0.2)" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round">
@@ -223,18 +297,18 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
                 cx={baronPt.sx}
                 cy={baronPt.sy}
                 r={focusPit === 'BARON' ? 92 : 64}
-                fill={focusPit === 'BARON' ? 'rgba(168,85,247,0.12)' : 'rgba(168,85,247,0.04)'}
-                stroke={focusPit === 'BARON' ? '#C084FC' : 'rgba(192,132,252,0.35)'}
+                fill={focusPit === 'BARON' ? 'rgba(0,174,239,0.12)' : 'rgba(0,174,239,0.04)'}
+                stroke={focusPit === 'BARON' ? '#00AEEF' : 'rgba(0,174,239,0.35)'}
                 strokeWidth={focusPit === 'BARON' ? 2 : 1}
                 strokeDasharray="6 4"
               />
-              <circle cx={baronPt.sx} cy={baronPt.sy} r="10" fill="#1E1033" stroke="#C084FC" strokeWidth="2" />
+              <circle cx={baronPt.sx} cy={baronPt.sy} r="10" fill="#071924" stroke="#00AEEF" strokeWidth="2" />
               <text
                 x={baronPt.sx}
                 y={baronPt.sy - 16}
                 textAnchor="middle"
-                fill="#E9D5FF"
-                fontSize="10"
+                fill="#BAE6FD"
+                fontSize="17"
                 fontFamily="JetBrains Mono"
                 fontWeight="700"
               >
@@ -253,10 +327,10 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
               <circle cx={dragonPt.sx} cy={dragonPt.sy} r="10" fill="#291B07" stroke="#FBBF24" strokeWidth="2" />
               <text
                 x={dragonPt.sx}
-                y={dragonPt.sy + 24}
+                y={dragonPt.sy + 30}
                 textAnchor="middle"
                 fill="#FDE68A"
-                fontSize="10"
+                fontSize="17"
                 fontFamily="JetBrains Mono"
                 fontWeight="700"
               >
@@ -271,20 +345,20 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
               aria-label={`${clip.geoMeta.blueSetupCount} Blue versus ${clip.geoMeta.redSetupCount} Red at ${focusPit?.toLowerCase()} pit, 15 seconds before the turning point`}
             >
               <rect
-                x="-48"
-                y="-11"
-                width="96"
-                height="22"
+                x="-68"
+                y="-15"
+                width="136"
+                height="30"
                 rx="5"
                 fill="#0B1220"
-                stroke={focusPit === 'BARON' ? '#C084FC' : '#FBBF24'}
+                stroke={focusPit === 'BARON' ? '#00AEEF' : '#FBBF24'}
                 strokeWidth="1.5"
               />
               <text
                 textAnchor="middle"
-                y="3.5"
+                y="6"
                 fill="#F8FAFC"
-                fontSize="9"
+                fontSize="18"
                 fontFamily="JetBrains Mono"
                 fontWeight="700"
               >
@@ -378,8 +452,8 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
                 strokeOpacity="0.92"
               />
               <g transform={`translate(${((activePlayerPt.sx + rotationPitPt.sx) / 2).toFixed(1)}, ${((activePlayerPt.sy + rotationPitPt.sy) / 2).toFixed(1)})`}>
-                <rect x="-22" y="-9" width="44" height="18" rx="9" fill="#07111F" stroke={activePlayer.side === 'blue' ? '#67E8F9' : '#FDA4AF'} strokeWidth="1" />
-                <text y="3.3" textAnchor="middle" fill="#F8FAFC" fontSize="9" fontFamily="JetBrains Mono" fontWeight="700">
+                <rect x="-32" y="-13" width="64" height="26" rx="9" fill="#07111F" stroke={activePlayer.side === 'blue' ? '#67E8F9' : '#FDA4AF'} strokeWidth="1" />
+                <text y="5" textAnchor="middle" fill="#F8FAFC" fontSize="16" fontFamily="JetBrains Mono" fontWeight="700">
                   {telemetry.distanceToPit >= 1000
                     ? `${(telemetry.distanceToPit / 1000).toFixed(1)}k`
                     : `${Math.round(telemetry.distanceToPit)}`}
@@ -389,55 +463,24 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           )}
 
           {/* Live Kill / Objective Event Pulses */}
-          {(() => {
-            const placedLabels: { x: number; y: number }[] = [];
-            return activeEvents.map((ev, i) => {
-              const pt = projectRift(ev.x, ev.y);
-              const isObj = ev.kind !== 'KILL';
-              const ringColor = isObj ? '#FBBF24' : ev.side === 'blue' ? '#38BDF8' : '#FB7185';
-              let labelY = pt.sy - (isObj ? 32 : 22);
-              for (const prev of placedLabels) {
-                if (Math.abs(prev.x - pt.sx) < 64 && Math.abs(prev.y - labelY) < 15) {
-                  labelY = prev.y - 15;
-                }
-              }
-              labelY = Math.max(16, labelY);
-              placedLabels.push({ x: pt.sx, y: labelY });
-              return (
-                <g key={`ev-${ev.t}-${ev.kind}-${i}`}>
-                  <circle
-                    cx={pt.sx}
-                    cy={pt.sy}
-                    r={isObj ? 26 : 19}
-                    fill={ringColor}
-                    fillOpacity="0.16"
-                    stroke={ringColor}
-                    strokeWidth="2"
-                  />
-                  <text
-                    x={pt.sx}
-                    y={labelY}
-                    textAnchor="middle"
-                    fill="#F8FAFC"
-                    fontSize="10"
-                    fontFamily="JetBrains Mono"
-                    fontWeight="700"
-                    stroke="#070B12"
-                    strokeWidth="3"
-                    paintOrder="stroke"
-                  >
-                    {ev.kind === 'KILL'
-                      ? `KILL ${ev.actorChamp || ev.actorName}`
-                      : ev.kind.replace('_', ' ')}
+          {eventLabels.map(({ event, pt, x, y, text }, index) => {
+            const isObj = event.kind !== 'KILL';
+            const color = isObj ? '#FBBF24' : event.side === 'blue' ? '#38BDF8' : '#FB7185';
+            return (
+              <g key={`${event.t}-${event.kind}-${index}`} aria-label={text}>
+                <circle cx={pt.sx} cy={pt.sy} r={isObj ? 26 : 19} fill={color} fillOpacity="0.16" stroke={color} strokeWidth="2" />
+                {y !== undefined && (
+                  <text x={x} y={y + 6} textAnchor="middle" fill={color} fontSize="18" fontWeight="700"
+                    stroke="#070B12" strokeWidth="4" paintOrder="stroke">
+                    {text}
                   </text>
-                </g>
-              );
-            });
-          })()}
+                )}
+              </g>
+            );
+          })}
 
           {/* 10 Simultaneous Interpolated Players */}
-          {state.players.map((pl) => {
-            const pt = projectRift(pl.x, pl.y);
+          {tokens.map((pl) => {
             const meta = rosterById.get(pl.id);
             const roleLetter = meta ? ROLE_CHAR[meta.role] ?? '?' : '?';
             const fill = pl.side === 'blue' ? '#00AEEF' : '#F43F5E';
@@ -447,7 +490,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
               <g
                 key={pl.id}
                 className="player-token"
-                transform={`translate(${pt.sx.toFixed(1)}, ${pt.sy.toFixed(1)})`}
+                transform={`translate(${pl.sx.toFixed(1)}, ${pl.sy.toFixed(1)})`}
                 opacity={pl.alive ? 1 : 0.42}
                 role="button"
                 tabIndex={0}
@@ -466,46 +509,23 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
                   }
                 }}
               >
-                {isSelected && <circle r="15.5" fill="none" stroke={ring} strokeWidth="2" opacity="0.9" />}
-                <circle r="11.5" fill="#070B12" stroke={fill} strokeWidth="2.5" />
-                <circle r="8.5" fill={fill} fillOpacity={pl.alive ? 0.92 : 0.25} />
+                <circle r="19" fill="transparent" stroke={isSelected ? ring : 'none'} strokeWidth="2" />
+                <circle r="15" fill="#070B12" stroke={fill} strokeWidth="2.5" />
+                <circle r="12" fill={fill} fillOpacity={pl.alive ? 1 : 0.25} />
                 <text
-                  y="3.5"
+                  y="6"
                   textAnchor="middle"
                   fill={pl.alive ? '#04101D' : ring}
-                  fontSize="9.5"
+                  fontSize="18"
                   fontFamily="JetBrains Mono"
                   fontWeight="700"
                 >
                   {pl.alive ? roleLetter : 'X'}
                 </text>
-                {showNames && meta && (
-                  <g transform={`translate(0, ${pl.side === 'blue' ? 19 : -19})`}>
-                    <rect
-                      x="-27"
-                      y="-7"
-                      width="54"
-                      height="11.5"
-                      rx="3"
-                      fill="rgba(7, 11, 18, 0.88)"
-                      stroke={pl.side === 'blue' ? 'rgba(0,174,239,0.35)' : 'rgba(244,63,94,0.35)'}
-                      strokeWidth="0.7"
-                    />
-                    <text
-                      y="1"
-                      textAnchor="middle"
-                      fill="#E2E8F0"
-                      fontSize="7.6"
-                      fontFamily="Inter, sans-serif"
-                      fontWeight="600"
-                    >
-                      {meta.champion.slice(0, 10)}
-                    </text>
-                  </g>
-                )}
               </g>
             );
           })}
+          {labels}
         </svg>
         {telemetry && (
           <aside className="player-telemetry-card" aria-live="polite" aria-label="Selected player telemetry">
@@ -531,13 +551,13 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
 
       {/* Overlay Layer Toggles */}
       <div className="map-toggles">
-        <button type="button" className={`toggle-chip ${showTrails ? 'on' : ''}`} onClick={onToggleTrails}>
+        <button type="button" className={`toggle-chip ${showTrails ? 'on' : ''}`} aria-pressed={showTrails} onClick={onToggleTrails}>
           14s Trails
         </button>
-        <button type="button" className={`toggle-chip ${showZones ? 'on' : ''}`} onClick={onToggleZones}>
+        <button type="button" className={`toggle-chip ${showZones ? 'on' : ''}`} aria-pressed={showZones} onClick={onToggleZones}>
           Pit Setup Rings
         </button>
-        <button type="button" className={`toggle-chip ${showNames ? 'on' : ''}`} onClick={onToggleNames}>
+        <button type="button" className={`toggle-chip ${showNames ? 'on' : ''}`} aria-pressed={showNames} onClick={onToggleNames}>
           Champions
         </button>
         <span className="map-meta mono">

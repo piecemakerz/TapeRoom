@@ -1,6 +1,7 @@
 import type { FearlessPlanResult } from '../data/interpolation';
 import { formatClock, formatGoldShort } from '../data/interpolation';
 import { formatLiftPp, pickTopLiftBreak, summarizePitSetup } from './breakLift';
+import { BAN_BASIS } from './draft';
 import type { Role, TeamProfile, TurningPointClip } from '../types';
 
 export interface CoachBriefSection {
@@ -9,6 +10,7 @@ export interface CoachBriefSection {
 }
 
 export interface CoachBrief {
+  focusLabel: string;
   opponentName: string;
   evidence: string;
   sections: CoachBriefSection[];
@@ -36,13 +38,17 @@ export function createCoachBrief(input: {
   plan: FearlessPlanResult;
   seriesGame: number;
   lockedChampions: string[];
+  simulatedChampions?: string[];
+  selfScout?: boolean;
+  hasHomePool?: boolean;
   licenseNotice: string;
 }): CoachBrief {
   const { opponent, plan, seriesGame, lockedChampions, licenseNotice } = input;
+  const focusLabel = input.selfScout ? 'Self-scout' : 'Opponent';
   const clip = input.clip?.breakingTeamId === opponent.teamId ? input.clip : null;
   const evidence = clip
     ? `${clip.event} · Game ${clip.gameNumber} · ${formatClock(clip.inflectionSec)} · ${clip.stage}`
-    : 'No opponent-matched turning-point clip available';
+    : input.selfScout ? 'No matching self-scout clip available' : 'No opponent-matched turning-point clip available';
   const currentBreak = clip?.breakType
     ? opponent.breakBreakdown.find((row) => row.breakType === clip.breakType)
     : undefined;
@@ -53,8 +59,9 @@ export function createCoachBrief(input: {
         `${clip.headline} (${clip.breakLabel})`,
         `60-second gold swing: ${formatGoldShort(clip.goldSwingBreaking)} against ${clip.breakingTeamName}.`,
         ...clip.diagnosis,
+        ...(clip.draftAction ? [`${input.selfScout ? 'Opponent threat' : 'Coaching call'}: ${clip.draftAction}`] : []),
       ]
-    : ['No turning-point diagnosis matched this opponent.'];
+    : [input.selfScout ? 'No turning-point diagnosis matched our team.' : 'No turning-point diagnosis matched this opponent.'];
   const leagueLines = [
     currentBreak?.liftPp !== undefined
       ? `Current break: ${currentBreak.sharePct.toFixed(1)}% vs league ${currentBreak.leagueSharePct?.toFixed(1) ?? '—'}% · ${formatLiftPp(currentBreak.liftPp)}.`
@@ -70,7 +77,7 @@ export function createCoachBrief(input: {
     ? plan.targetBans
         .map((champion) => `${champion.champion} (${champion.role}; ${champion.picks} picks, ${champion.winRatePct}% WR)`)
         .join(', ')
-    : 'No target bans available after the current locks.';
+    : 'No ban candidates available after the current locks.';
   const roleLines = ROLES.map((role) => {
     const slot = plan.c9PicksByRole[role];
     const champions = slot?.champions.map((champion) => `${champion.champion} (${champion.winRatePct}% WR)`).join(', ');
@@ -84,9 +91,11 @@ export function createCoachBrief(input: {
       heading: `Fearless G1–G5 Plan · Active G${seriesGame}`,
       lines: [
         `Active series state: Game ${seriesGame} of 5.`,
-        `Burned champions: ${lockedChampions.length ? lockedChampions.join(', ') : 'None'}.`,
-        `Priority target bans: ${banLine}`,
-        ...roleLines,
+        `Manual · Burned champions: ${lockedChampions.length ? lockedChampions.join(', ') : 'None'}.`,
+        `Simulated only: ${input.simulatedChampions?.join(', ') || 'None'}.`,
+        `${input.selfScout ? 'Likely bans against us' : 'Priority target bans'}: ${banLine}`,
+        BAN_BASIS,
+        ...(input.hasHomePool === false ? ['Cloud9 role pools unavailable.'] : ['Cloud9 role pools:', ...roleLines]),
       ],
     },
     { heading: 'Data Notice', lines: [licenseNotice] },
@@ -94,7 +103,7 @@ export function createCoachBrief(input: {
   const markdown = [
     '# TapeRoom Coach Brief',
     '',
-    `**Opponent:** ${opponent.name}`,
+    `**${focusLabel}:** ${opponent.name}`,
     `**Evidence:** ${evidence}`,
     '',
     ...sections.flatMap((section) => [
@@ -104,5 +113,5 @@ export function createCoachBrief(input: {
     ]),
   ].join('\n').trim();
 
-  return { opponentName: opponent.name, evidence, sections, markdown };
+  return { focusLabel, opponentName: opponent.name, evidence, sections, markdown };
 }

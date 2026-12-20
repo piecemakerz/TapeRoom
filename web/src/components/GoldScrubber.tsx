@@ -1,6 +1,6 @@
-import React, { useId, useMemo } from 'react';
+import React, { useId, useMemo, useRef } from 'react';
 import { formatClock, formatGoldShort } from '../data/interpolation';
-import { getObjectiveSeekTime } from '../lib/filmRoom';
+import { dedupeObjectiveEvents, getObjectiveSeekTime, getTimelineSeekTime } from '../lib/filmRoom';
 import type { TurningPointClip } from '../types';
 
 interface GoldScrubberProps {
@@ -25,11 +25,13 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
   onStep,
 }) => {
   const clipPrefix = useId().replace(/:/g, '');
-  const width = 640;
-  const height = 84;
+  const width = 1000;
+  const height = 96;
   const padX = 12;
   const padY = 12;
   const span = Math.max(1, clip.endSec - clip.startSec);
+  const isDragging = useRef(false);
+  const objectiveEvents = useMemo(() => dedupeObjectiveEvents(clip.events), [clip.events]);
 
   const { pathD, areaD, maxAbs, inflectionX } = useMemo(() => {
     const diffs = clip.frames.map((f) => f.bg - f.rg);
@@ -46,17 +48,23 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
     const area = pts.length > 0
       ? `M ${pts[0].x.toFixed(1)},${(height / 2).toFixed(1)} L ${pts.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' L ')} L ${pts[pts.length - 1].x.toFixed(1)},${(height / 2).toFixed(1)} Z`
       : '';
-    const infX = padX + ((clip.inflectionSec - clip.startSec) / span) * (width - padX * 2);
+    const infX = Math.max(
+      padX,
+      Math.min(width - padX, padX + ((clip.inflectionSec - clip.startSec) / span) * (width - padX * 2)),
+    );
     return { pathD: d, areaD: area, maxAbs: maxA, inflectionX: infX };
   }, [clip.frames, clip.startSec, clip.inflectionSec, span]);
 
-  const cursorX = padX + ((currentTime - clip.startSec) / span) * (width - padX * 2);
+  const cursorX = Math.max(
+    padX,
+    Math.min(width - padX, padX + ((currentTime - clip.startSec) / span) * (width - padX * 2)),
+  );
 
-  const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / rect.width) * width;
-    const norm = Math.max(0, Math.min(1, (relX - padX) / (width - padX * 2)));
-    onSeek(clip.startSec + norm * span);
+  const seekFromPointer = (event: { currentTarget: SVGSVGElement; clientX: number }) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const pointerX = ((event.clientX - rect.left) / rect.width) * width;
+    onSeek(getTimelineSeekTime(pointerX, width, clip.startSec, clip.endSec, padX));
   };
 
   return (
@@ -93,13 +101,47 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
         className="gold-svg"
-        onClick={handleSvgClick}
+        tabIndex={0}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) seekFromPointer(event);
+        }}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          isDragging.current = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          seekFromPointer(event);
+        }}
+        onPointerMove={(event) => {
+          if (isDragging.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
+            seekFromPointer(event);
+          }
+        }}
+        onPointerUp={(event) => {
+          isDragging.current = false;
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }
+        }}
+        onPointerCancel={() => { isDragging.current = false; }}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            const direction = event.key === 'ArrowRight' ? 1 : -1;
+            onSeek(Math.max(clip.startSec, Math.min(clip.endSec, currentTime + direction)));
+          } else if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            onSeek(event.key === 'Home' ? clip.startSec : clip.endSec);
+          }
+        }}
         role="slider"
         aria-label="60-second gold swing timeline scrubber"
         aria-valuemin={clip.startSec}
         aria-valuemax={clip.endSec}
         aria-valuenow={Math.round(currentTime)}
+        aria-valuetext={formatClock(currentTime)}
       >
         {/* Zero line */}
         <line
@@ -121,12 +163,9 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
           strokeWidth="1.5"
           strokeDasharray="3 3"
         />
-        <text x={inflectionX + 4} y={14} fill="#FBBF24" fontSize="9" fontFamily="JetBrains Mono">
-          BREAK {formatClock(clip.inflectionSec)}
-        </text>
 
         {/* Event markers */}
-        {clip.events.map((ev, i) => {
+        {objectiveEvents.map((ev, i) => {
           const ex = padX + ((ev.t - clip.startSec) / span) * (width - padX * 2);
           const isObj = ev.kind !== 'KILL';
           const label = `${formatClock(ev.t)} ${ev.kind} (${ev.actorName})`;
@@ -143,6 +182,7 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
                   event.stopPropagation();
                   onSeek(seekTime);
                 }}
+                onPointerDown={(event) => event.stopPropagation()}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();

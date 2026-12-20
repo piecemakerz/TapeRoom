@@ -24,24 +24,29 @@ export const CoachBriefActions: React.FC<CoachBriefActionsProps> = ({ brief }) =
   return (
     <div className="coach-brief-actions">
       <button type="button" className="btn-ghost" onClick={copyBrief}>
-        Copy Coach Brief
+        Copy Brief
       </button>
       <button type="button" className="btn-ghost" onClick={() => window.print()}>
         Print Brief
       </button>
-      {status && <span className="coach-brief-status" role="status">{status}</span>}
-      {showFallback && (
-        <textarea
-          className="brief-markdown-fallback"
-          value={brief.markdown}
-          readOnly
-          aria-label="Coach brief Markdown to copy"
-          onFocus={(event) => event.currentTarget.select()}
-        />
+      {status && (
+        <div className="coach-brief-status">
+          <span role="status">{status}</span>
+          <button type="button" onClick={() => setStatus('')}>Dismiss</button>
+          {showFallback && (
+            <textarea
+              className="brief-markdown-fallback"
+              value={brief.markdown}
+              readOnly
+              aria-label="Coach brief Markdown to copy"
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          )}
+        </div>
       )}
       <article className="coach-brief-print">
         <h1>TapeRoom Coach Brief</h1>
-        <p><strong>Opponent:</strong> {brief.opponentName}</p>
+        <p><strong>{brief.focusLabel}:</strong> {brief.opponentName}</p>
         <p><strong>Evidence:</strong> {brief.evidence}</p>
         {brief.sections.map((section) => (
           <section key={section.heading}>

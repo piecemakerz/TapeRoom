@@ -1,21 +1,21 @@
 import React, { useMemo } from 'react';
 import { formatClock, formatGoldShort } from '../data/interpolation';
 import type { FearlessPlanResult } from '../data/interpolation';
-import { CoachBriefActions } from './CoachBriefActions';
-import type { CoachBrief } from '../lib/coachBrief';
 import type { LinkedFilmContext } from '../lib/filmRoom';
+import { BAN_BASIS, getHomeProfile } from '../lib/draft';
 import type { Role, TeamProfile, TurningPointClip } from '../types';
 
 interface FearlessPlannerProps {
   teams: TeamProfile[];
   clips: TurningPointClip[];
   selectedTeamId: string;
-  onSelectTeam: (teamId: string) => void;
   onWatchClip: (clipId: string) => void;
   lockedChampions: string[];
+  simulateLocks: boolean;
+  simulatedChampions: string[];
+  onSimulateChange: (enabled: boolean) => void;
   seriesGame: number;
   plan: FearlessPlanResult;
-  coachBrief: CoachBrief;
   linkedFilmContext?: LinkedFilmContext | null;
   onBackToLinkedClip?: () => void;
   onLockedChampionsChange: (champions: string[]) => void;
@@ -28,32 +28,27 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
   teams,
   clips,
   selectedTeamId,
-  onSelectTeam,
   onWatchClip,
   lockedChampions,
+  simulateLocks,
+  simulatedChampions,
+  onSimulateChange,
   seriesGame,
   plan,
-  coachBrief,
   linkedFilmContext,
   onBackToLinkedClip,
   onLockedChampionsChange,
   onSeriesGameChange,
 }) => {
 
-  const c9Profile = useMemo(
-    () => teams.find((t) => t.name.toLowerCase().includes('cloud9')) ?? teams[0],
-    [teams],
-  );
-  const opponent = useMemo(
-    () => teams.find((t) => t.teamId === selectedTeamId) ?? teams[1] ?? teams[0],
-    [teams, selectedTeamId],
-  );
-
-
+  const c9Profile = getHomeProfile(teams);
+  const opponent = teams.find((team) => team.teamId === selectedTeamId);
+  const selfScout = c9Profile?.teamId === selectedTeamId;
   const teamClips = useMemo(
-    () => clips.filter((c) => c.breakingTeamId === opponent.teamId),
-    [clips, opponent.teamId],
+    () => clips.filter((c) => c.breakingTeamId === selectedTeamId),
+    [clips, selectedTeamId],
   );
+  if (!opponent) return null;
 
   const toggleChampionLock = (champ: string) => {
     onLockedChampionsChange(
@@ -63,70 +58,44 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
     );
   };
 
-  const simulateSeriesBurn = (gameNum: number) => {
-    onSeriesGameChange(gameNum);
-    const burnCount = Math.max(0, (gameNum - 1) * 4);
-    const pool = Array.from(
-      new Set([
-        ...opponent.topChampions.slice(0, 10).map((c) => c.champion),
-        ...(c9Profile?.topChampions.slice(0, 10).map((c) => c.champion) ?? []),
-      ]),
-    );
-    onLockedChampionsChange(pool.slice(0, burnCount));
-  };
-
   const topWeakness = opponent.breakBreakdown[0];
 
   return (
     <div className="planner-layout">
       {linkedFilmContext && (
         <div className="linked-film-banner">
-          <div>
-            <span className="eyebrow mono">LINKED FROM 60S FILM</span>
-            <strong>
-              {linkedFilmContext.breakingTeamName} · {linkedFilmContext.breakLabel}
-            </strong>
+          <div className="linked-film-copy">
+            <div className="linked-film-titleline">
+              <span className="eyebrow mono">LINKED FROM 60S FILM</span>
+              <strong>
+                {linkedFilmContext.breakingTeamName} · {linkedFilmContext.breakLabel} · G{linkedFilmContext.gameNumber}
+              </strong>
+            </div>
             <span className="mono linked-film-meta">
-              {formatClock(linkedFilmContext.inflectionSec)} · {formatGoldShort(linkedFilmContext.goldSwingBreaking)}
+              {linkedFilmContext.event} · {formatClock(linkedFilmContext.inflectionSec)} · {formatGoldShort(linkedFilmContext.goldSwingBreaking)}
             </span>
+            <span className="linked-film-headline">{linkedFilmContext.headline}</span>
           </div>
           <button type="button" className="btn-ghost mono" onClick={onBackToLinkedClip}>
             ← Back to 60s Tape
           </button>
         </div>
       )}
-      {/* Opponent Selector & Macro Vulnerability Profile */}
       <section className="panel-card planner-header-card">
         <div className="planner-top-row">
           <div>
-            <span className="eyebrow mono">STEP 2 · COUNTER-MACRO FEARLESS PLANNER</span>
-            <h2 className="planner-title">
-              How {c9Profile?.name ?? 'Cloud9 Kia'} Breaks{' '}
-              <select
-                className="team-select"
-                value={opponent.teamId}
-                onChange={(e) => {
-                  onSelectTeam(e.target.value);
-                }}
-                aria-label="Select opponent team"
-              >
-                {teams.map((t) => (
-                  <option key={t.teamId} value={t.teamId}>
-                    {t.name} ({t.games}g · {t.winRatePct}% WR)
-                  </option>
-                ))}
-              </select>
-            </h2>
+            <h2 className="planner-title">{selfScout ? 'Self-scout · ' : 'Counter '}{opponent.name}</h2>
           </div>
 
           <div className="series-sim-group">
-            <span className="muted mono">Fearless Series State:</span>
+            <span className="muted">Series game</span>
             {[1, 2, 3, 4, 5].map((g) => (
               <button
                 key={g}
                 type="button"
                 className={`game-pill mono ${seriesGame === g ? 'active' : ''}`}
-                onClick={() => simulateSeriesBurn(g)}
+                aria-pressed={seriesGame === g}
+                onClick={() => onSeriesGameChange(g)}
               >
                 G{g}
               </button>
@@ -137,50 +106,23 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
               onClick={() => {
                 onSeriesGameChange(1);
                 onLockedChampionsChange([]);
+                onSimulateChange(false);
               }}
             >
-              Reset
+              Reset series
             </button>
           </div>
-        </div>
-
-        <CoachBriefActions brief={coachBrief} />
-
-        {/* Opponent Mid/Late Macro Metrics Strip */}
-        <div className="macro-metrics-strip">
-          <div className="metric-tile">
-            <span className="kpi-label">15m +1k Lead Conversion</span>
-            <span className="metric-big mono">
-              {opponent.lead15ConversionPct !== null ? `${opponent.lead15ConversionPct}%` : '—'}
-            </span>
-            <span className="muted mono">n={opponent.lead15Sample} games</span>
-          </div>
-          <div className="metric-tile">
-            <span className="kpi-label">Avg Baron Power Play</span>
-            <span className="metric-big mono">{formatGoldShort(opponent.avgBaronPowerPlay)}</span>
-            <span className="muted mono">n={opponent.baronSample} barons</span>
-          </div>
-          <div className="metric-tile">
-            <span className="kpi-label">14m+ Breaks Suffered</span>
-            <span className="metric-big neg mono">{opponent.totalBreaksAgainst}</span>
-            <span className="muted mono">vs {opponent.totalBreaksCaused} caused</span>
-          </div>
-          <div className="metric-tile">
-            <span className="kpi-label">#1 Vulnerability</span>
-            <span className="metric-big accent">{topWeakness ? topWeakness.short : 'Balanced'}</span>
-            <span className="muted mono">
-              {topWeakness
-                ? `${topWeakness.sharePct}% share · avg ${formatGoldShort(topWeakness.avgGoldSwing)}`
-                : 'Low sample'}
-            </span>
-          </div>
+          <label className="simulation-toggle">
+            <input type="checkbox" checked={simulateLocks} onChange={(event) => onSimulateChange(event.target.checked)} />
+            Simulate up to 4 popular picks per prior game
+          </label>
+          {simulateLocks && <p className="small">Simulated only: {simulatedChampions.join(', ') || 'None'}</p>}
         </div>
       </section>
 
       <div className="planner-grid">
-        {/* Left: Recurring Break Breakdown + Evidence Clips */}
-        <section className="panel-card">
-          <h3 className="card-heading">14m+ Recurring Macro Weaknesses ({opponent.name})</h3>
+        <details className="intel-drawer recurring-breaks">
+          <summary>14m+ Recurring Macro Weaknesses ({opponent.name})</summary>
           <div className="weakness-list">
             {opponent.breakBreakdown.map((b) => (
               <div key={b.breakType} className="weakness-item">
@@ -194,7 +136,7 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                   <div className="bar-fill" style={{ width: `${Math.min(100, b.sharePct)}%` }} />
                 </div>
                 <div className="weakness-counter">
-                  <span className="counter-label">Counter Archetype:</span> {b.counterArchetype}
+                  <span className="counter-label">{selfScout ? 'Threat:' : 'Counter Archetype:'}</span> {b.counterArchetype}
                 </div>
                 <p className="muted small">{b.draftAction}</p>
               </div>
@@ -217,15 +159,12 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
               ))}
             </div>
           )}
-        </section>
+        </details>
 
-        {/* Right: Dynamic Fearless Bans & C9 Counter Picks */}
-        <section className="panel-card">
+        <section className="draft-priorities">
           <div className="planner-subhead">
-            <h3 className="card-heading">Fearless Lockout &amp; Counter Draft Priorities</h3>
-            <span className="mono accent">
-              {plan.lockedCount} Champions Burned (Click any champion to toggle lock)
-            </span>
+            <h3>{plan.lockedCount} locked · {lockedChampions.length} manual</h3>
+            <p className="muted small">Select a champion to lock. Manual locks carry across games.</p>
           </div>
 
           {lockedChampions.length > 0 && (
@@ -235,6 +174,7 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                   key={ch}
                   type="button"
                   className="locked-chip mono"
+                  aria-label={`Unlock ${ch}`}
                   onClick={() => toggleChampionLock(ch)}
                   title="Click to unlock"
                 >
@@ -245,13 +185,16 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
           )}
 
           <div className="draft-block">
-            <h4 className="sub-heading">Priority Target Bans vs {opponent.name} (Available)</h4>
+            <h4 className="sub-heading">{selfScout ? 'Likely bans against us' : `Priority Target Bans vs ${opponent.name}`}</h4>
+            <p className="muted small">{BAN_BASIS} Score: 2.2 × picks + 1.4 × bans against + 4 for a win rate ≥ 55%.</p>
+            {!plan.targetBans.length && <p>No ban candidates remain under current locks.</p>}
             <div className="ban-grid">
               {plan.targetBans.map((c) => (
                 <button
                   key={c.champion}
                   type="button"
                   className="ban-card"
+                  title={`Lock ${c.champion}`}
                   onClick={() => toggleChampionLock(c.champion)}
                 >
                   <div className="ban-top">
@@ -266,9 +209,9 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
             </div>
           </div>
 
-          <div className="draft-block">
+          {c9Profile ? <div className="draft-block">
             <h4 className="sub-heading">
-              {c9Profile?.name ?? 'Cloud9 Kia'} Proven Pool Remaining (By Role)
+              {c9Profile.name} Proven Pool Remaining (By Role)
             </h4>
             <div className="c9-role-grid">
               {ROLES.map((role) => {
@@ -288,6 +231,7 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                             key={ch.champion}
                             type="button"
                             className="pool-chip"
+                            title={`Lock ${ch.champion}`}
                             onClick={() => toggleChampionLock(ch.champion)}
                           >
                             <span>{ch.champion}</span>
@@ -302,9 +246,38 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                 );
               })}
             </div>
-          </div>
+          </div> : <p>Cloud9 role pools unavailable for this data pack.</p>}
         </section>
       </div>
+
+      <section className="macro-metrics-strip" aria-label="Team macro profile">
+        <div className="metric-tile">
+          <span className="kpi-label">15m +1k Lead Conversion</span>
+          <span className="metric-big mono">
+            {opponent.lead15ConversionPct !== null ? `${opponent.lead15ConversionPct}%` : '—'}
+          </span>
+          <span className="muted mono">n={opponent.lead15Sample} games</span>
+        </div>
+        <div className="metric-tile">
+          <span className="kpi-label">Avg Baron Power Play</span>
+          <span className="metric-big mono">{formatGoldShort(opponent.avgBaronPowerPlay)}</span>
+          <span className="muted mono">n={opponent.baronSample} barons</span>
+        </div>
+        <div className="metric-tile">
+          <span className="kpi-label">14m+ Breaks Suffered</span>
+          <span className="metric-big neg mono">{opponent.totalBreaksAgainst}</span>
+          <span className="muted mono">vs {opponent.totalBreaksCaused} caused</span>
+        </div>
+        <div className="metric-tile">
+          <span className="kpi-label">#1 Vulnerability</span>
+          <span className="metric-big accent">{topWeakness ? topWeakness.short : 'Balanced'}</span>
+          <span className="muted mono">
+            {topWeakness
+              ? `${topWeakness.sharePct}% share · avg ${formatGoldShort(topWeakness.avgGoldSwing)}`
+              : 'Low sample'}
+          </span>
+        </div>
+      </section>
     </div>
   );
 };
