@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
-import { formatGoldShort } from '../data/interpolation';
+import { formatClock, formatGoldShort } from '../data/interpolation';
 import type { FearlessPlanResult } from '../data/interpolation';
 import { CoachBriefActions } from './CoachBriefActions';
 import type { CoachBrief } from '../lib/coachBrief';
+import type { LinkedFilmContext } from '../lib/filmRoom';
 import type { Role, TeamProfile, TurningPointClip } from '../types';
 
 interface FearlessPlannerProps {
@@ -15,6 +16,8 @@ interface FearlessPlannerProps {
   seriesGame: number;
   plan: FearlessPlanResult;
   coachBrief: CoachBrief;
+  linkedFilmContext?: LinkedFilmContext | null;
+  onBackToLinkedClip?: () => void;
   onLockedChampionsChange: (champions: string[]) => void;
   onSeriesGameChange: (game: number) => void;
 }
@@ -31,6 +34,8 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
   seriesGame,
   plan,
   coachBrief,
+  linkedFilmContext,
+  onBackToLinkedClip,
   onLockedChampionsChange,
   onSeriesGameChange,
 }) => {
@@ -74,6 +79,22 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
 
   return (
     <div className="planner-layout">
+      {linkedFilmContext && (
+        <div className="linked-film-banner">
+          <div>
+            <span className="eyebrow mono">LINKED FROM 60S FILM</span>
+            <strong>
+              {linkedFilmContext.breakingTeamName} · {linkedFilmContext.breakLabel}
+            </strong>
+            <span className="mono linked-film-meta">
+              {formatClock(linkedFilmContext.inflectionSec)} · {formatGoldShort(linkedFilmContext.goldSwingBreaking)}
+            </span>
+          </div>
+          <button type="button" className="btn-ghost mono" onClick={onBackToLinkedClip}>
+            ← Back to 60s Tape
+          </button>
+        </div>
+      )}
       {/* Opponent Selector & Macro Vulnerability Profile */}
       <section className="panel-card planner-header-card">
         <div className="planner-top-row">

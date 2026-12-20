@@ -6,6 +6,7 @@ import { RiftCanvas } from './components/RiftCanvas';
 import { computeFearlessPlan, formatClock, formatGoldShort } from './data/interpolation';
 import { loadTapeRoomPack } from './data/loader';
 import { createCoachBrief, selectOpponentEvidence } from './lib/coachBrief';
+import { filterTurningPointClips, getLinkedFilmContext } from './lib/filmRoom';
 import type { TapeRoomPack } from './types';
 
 type ActiveView = 'filmroom' | 'planner';
@@ -17,7 +18,10 @@ export const App: React.FC = () => {
 
   const [selectedClipId, setSelectedClipId] = useState<string>('');
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
+  const [leadFlipsOnly, setLeadFlipsOnly] = useState<boolean>(false);
+  const [breakTypeFilter, setBreakTypeFilter] = useState<string>('ALL');
   const [plannerTeamId, setPlannerTeamId] = useState<string>('');
+  const [plannerLinkClipId, setPlannerLinkClipId] = useState<string | null>(null);
   const [lockedChampions, setLockedChampions] = useState<string[]>([]);
   const [seriesGame, setSeriesGame] = useState<number>(3);
 
@@ -69,20 +73,16 @@ export const App: React.FC = () => {
 
   const filteredClips = useMemo(() => {
     if (!pack) return [];
-    if (teamFilter === 'ALL') return pack.clips;
-    return pack.clips.filter(
-      (c) => c.blueTeam.id === teamFilter || c.redTeam.id === teamFilter,
-    );
-  }, [pack, teamFilter]);
+    return filterTurningPointClips(pack.clips, {
+      teamId: teamFilter,
+      leadFlipsOnly,
+      breakType: breakTypeFilter,
+    });
+  }, [pack, teamFilter, leadFlipsOnly, breakTypeFilter]);
 
   const activeClip = useMemo(() => {
-    if (!pack || pack.clips.length === 0) return null;
-    return (
-      filteredClips.find((c) => c.clipId === selectedClipId) ??
-      filteredClips[0] ??
-      pack.clips[0]
-    );
-  }, [pack, filteredClips, selectedClipId]);
+    return filteredClips.find((c) => c.clipId === selectedClipId) ?? filteredClips[0] ?? null;
+  }, [filteredClips, selectedClipId]);
 
   const coachBriefData = useMemo(() => {
     if (!pack) return null;
@@ -139,6 +139,62 @@ export const App: React.FC = () => {
     setIsPlaying(true);
     setView('filmroom');
   };
+
+  useEffect(() => {
+    if (!activeClip || activeClip.clipId === selectedClipId) return;
+    setSelectedClipId(activeClip.clipId);
+    setCurrentTime(activeClip.startSec);
+    if (activeClip.breakingTeamId !== plannerTeamId) setLockedChampions([]);
+    setPlannerTeamId(activeClip.breakingTeamId);
+  }, [activeClip, selectedClipId, plannerTeamId]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        view !== 'filmroom' ||
+        !activeClip ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      if (
+        event.target instanceof Element &&
+        event.target.closest('input, select, textarea, button, [role="button"]')
+      ) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (event.key === ' ' || event.code === 'Space') {
+        event.preventDefault();
+        setIsPlaying((playing) => !playing);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setIsPlaying(false);
+        setCurrentTime((time) => Math.max(activeClip.startSec, time - 5));
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        setIsPlaying(false);
+        setCurrentTime((time) => Math.min(activeClip.endSec, time + 5));
+      } else if (key === 'b') {
+        event.preventDefault();
+        setIsPlaying(false);
+        setCurrentTime(activeClip.inflectionSec);
+      } else if ((key === 'j' || key === 'k') && filteredClips.length > 0) {
+        event.preventDefault();
+        const currentIndex = filteredClips.findIndex((clip) => clip.clipId === activeClip.clipId);
+        const direction = key === 'j' ? 1 : -1;
+        const nextIndex = (currentIndex + direction + filteredClips.length) % filteredClips.length;
+        handleSelectClip(filteredClips[nextIndex].clipId);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [view, activeClip, filteredClips]);
 
   const handleCycleSpeed = () => {
     setSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 4 : 1));
@@ -199,7 +255,10 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={`nav-tab ${view === 'planner' ? 'active' : ''}`}
-            onClick={() => setView('planner')}
+            onClick={() => {
+              setPlannerLinkClipId(null);
+              setView('planner');
+            }}
           >
             2. Fearless Counter Planner
           </button>
@@ -217,7 +276,7 @@ export const App: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      {view === 'filmroom' && activeClip ? (
+      {view === 'filmroom' ? (
         <main className="filmroom-grid">
           {/* Left Rail: Auto-Cut 60s Turning-Point Reel */}
           <aside className="panel-card reel-sidebar">
@@ -237,6 +296,48 @@ export const App: React.FC = () => {
                 </option>
               ))}
             </select>
+
+            <div className="quick-filter-row" aria-label="Quick clip filters">
+              <button
+                type="button"
+                className={`toggle-chip ${leadFlipsOnly ? 'on' : ''}`}
+                aria-pressed={leadFlipsOnly}
+                onClick={() => setLeadFlipsOnly((enabled) => !enabled)}
+              >
+                Lead Flips
+              </button>
+              <select
+                className="quick-break-select"
+                value={breakTypeFilter}
+                onChange={(event) => setBreakTypeFilter(event.target.value)}
+                aria-label="Filter by break type"
+              >
+                <option value="ALL">All Breaks</option>
+                {Array.from(new Map(pack.clips.map((clip) => [clip.breakType, clip.breakLabel])).entries())
+                  .sort((a, b) => a[1].localeCompare(b[1]))
+                  .map(([type, label]) => (
+                    <option key={type} value={type}>{label}</option>
+                  ))}
+              </select>
+              <span className="quick-filter-count mono" aria-live="polite">{filteredClips.length}</span>
+            </div>
+
+            {filteredClips.length === 0 && (
+              <div className="empty-reel-state">
+                <span>No clips match these filters.</span>
+                <button
+                  type="button"
+                  className="btn-ghost mono"
+                  onClick={() => {
+                    setTeamFilter('ALL');
+                    setLeadFlipsOnly(false);
+                    setBreakTypeFilter('ALL');
+                  }}
+                >
+                  Reset Filters
+                </button>
+              </div>
+            )}
 
             <div className="reel-list">
               {filteredClips.map((c) => (
@@ -268,38 +369,47 @@ export const App: React.FC = () => {
 
           {/* Center: 2D Vector Rift Canvas + Gold Scrubber */}
           <section className="center-stage">
-            <RiftCanvas
-              clip={activeClip}
-              currentTime={currentTime}
-              showTrails={showTrails}
-              showNames={showNames}
-              showZones={showZones}
-              onToggleTrails={() => setShowTrails((v) => !v)}
-              onToggleNames={() => setShowNames((v) => !v)}
-              onToggleZones={() => setShowZones((v) => !v)}
-            />
-            <GoldScrubber
-              clip={activeClip}
-              currentTime={currentTime}
-              isPlaying={isPlaying}
-              speed={speed}
-              onSeek={(t) => {
-                setIsPlaying(false);
-                setCurrentTime(Math.max(activeClip.startSec, Math.min(activeClip.endSec, t)));
-              }}
-              onTogglePlay={() => setIsPlaying((v) => !v)}
-              onCycleSpeed={handleCycleSpeed}
-              onStep={(delta) => {
-                setIsPlaying(false);
-                setCurrentTime((prev) =>
-                  Math.max(activeClip.startSec, Math.min(activeClip.endSec, prev + delta)),
-                );
-              }}
-            />
+            {activeClip ? (
+              <>
+                <RiftCanvas
+                  clip={activeClip}
+                  currentTime={currentTime}
+                  showTrails={showTrails}
+                  showNames={showNames}
+                  showZones={showZones}
+                  onToggleTrails={() => setShowTrails((v) => !v)}
+                  onToggleNames={() => setShowNames((v) => !v)}
+                  onToggleZones={() => setShowZones((v) => !v)}
+                />
+                <GoldScrubber
+                  clip={activeClip}
+                  currentTime={currentTime}
+                  isPlaying={isPlaying}
+                  speed={speed}
+                  onSeek={(t) => {
+                    setIsPlaying(false);
+                    setCurrentTime(Math.max(activeClip.startSec, Math.min(activeClip.endSec, t)));
+                  }}
+                  onTogglePlay={() => setIsPlaying((v) => !v)}
+                  onCycleSpeed={handleCycleSpeed}
+                  onStep={(delta) => {
+                    setIsPlaying(false);
+                    setCurrentTime((prev) =>
+                      Math.max(activeClip.startSec, Math.min(activeClip.endSec, prev + delta)),
+                    );
+                  }}
+                />
+              </>
+            ) : (
+              <div className="panel-card empty-filmroom-state">
+                <strong>No clips match these filters.</strong>
+                <span>Reset the reel filters to return to the featured turning points.</span>
+              </div>
+            )}
           </section>
 
           {/* Right: 60s Break Diagnosis + Fearless Handoff */}
-          {coachBriefData && (
+          {coachBriefData && activeClip && (
             <BreakDiagnosis
               clip={activeClip}
               breakingProfile={pack.teams.find((team) => team.teamId === activeClip.breakingTeamId)}
@@ -311,6 +421,7 @@ export const App: React.FC = () => {
               onOpenFearlessPlan={(tid) => {
                 if (tid !== plannerTeamId) setLockedChampions([]);
                 setPlannerTeamId(tid);
+                setPlannerLinkClipId(activeClip.clipId);
                 setView('planner');
               }}
             />
@@ -332,6 +443,17 @@ export const App: React.FC = () => {
               seriesGame={seriesGame}
               plan={coachBriefData.plan}
               coachBrief={coachBriefData.brief}
+              linkedFilmContext={getLinkedFilmContext(
+                pack.clips.find((clip) => clip.clipId === plannerLinkClipId),
+                coachBriefData.opponent.teamId,
+              )}
+              onBackToLinkedClip={() => {
+                if (!plannerLinkClipId) return;
+                setTeamFilter('ALL');
+                setLeadFlipsOnly(false);
+                setBreakTypeFilter('ALL');
+                handleSelectClip(plannerLinkClipId);
+              }}
               onLockedChampionsChange={setLockedChampions}
               onSeriesGameChange={setSeriesGame}
             />

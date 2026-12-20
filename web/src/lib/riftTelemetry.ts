@@ -1,5 +1,5 @@
 import { BARON_COORDS, DRAGON_COORDS, getPlayerTrails } from '../data/interpolation';
-import type { InterpolatedPlayer } from '../data/interpolation';
+import type { InterpolatedPlayer, InterpolatedState } from '../data/interpolation';
 import type { ClipFrame, Role, RosterPlayer } from '../types';
 
 export type ObjectivePit = 'BARON' | 'DRAGON';
@@ -13,6 +13,28 @@ export interface PlayerTelemetry {
   status: 'Alive' | 'Dead';
   pit: ObjectivePit;
   distanceToPit: number;
+}
+
+export interface LiveTelemetrySummary {
+  alive: string;
+  vision: string;
+  forward: string;
+}
+
+export function getLiveTelemetrySummary(
+  state: Pick<InterpolatedState, 'players' | 'blueVision' | 'redVision' | 'blueForward' | 'redForward'>,
+): LiveTelemetrySummary {
+  const blueAlive = state.players.filter((player) => player.side === 'blue' && player.alive).length;
+  const redAlive = state.players.filter((player) => player.side === 'red' && player.alive).length;
+  const vision =
+    state.blueVision === null || state.redVision === null
+      ? '—'
+      : `${Math.round(state.blueVision)} vs ${Math.round(state.redVision)}`;
+  const forward =
+    state.blueForward === null || state.redForward === null
+      ? '—'
+      : `${Math.round(state.blueForward)}% vs ${Math.round(state.redForward)}%`;
+  return { alive: `${blueAlive}v${redAlive}`, vision, forward };
 }
 
 export function distanceToPit(point: { x: number; y: number }, pit: ObjectivePit): number {

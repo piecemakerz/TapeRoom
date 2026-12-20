@@ -10,7 +10,14 @@ import {
 } from '../data/interpolation';
 import { computeLiftPp, formatLiftPp, pickTopLiftBreak, summarizePitSetup, timingWindowForSec } from '../lib/breakLift';
 import { createCoachBrief, selectOpponentEvidence } from '../lib/coachBrief';
-import { buildPlayerTelemetry, distanceToPit, getRecentPlayerTrail, nearestObjectivePit } from '../lib/riftTelemetry';
+import {
+  buildPlayerTelemetry,
+  distanceToPit,
+  getLiveTelemetrySummary,
+  getRecentPlayerTrail,
+  nearestObjectivePit,
+} from '../lib/riftTelemetry';
+import { filterTurningPointClips, getLinkedFilmContext, getObjectiveSeekTime } from '../lib/filmRoom';
 import type { FearlessPlanResult } from '../data/interpolation';
 import type { BreakBreakdown, ClipFrame, TeamProfile, TurningPointClip } from '../types';
 
@@ -128,6 +135,101 @@ describe('TapeRoom 2D replay interpolation & Fearless counter math', () => {
     expect(plan.c9PicksByRole.MID.champions.map((c) => c.champion)).toEqual(['Syndra']);
     expect(plan.lockedCount).toBe(1);
     expect(plan.deniedOpponentPicks).toBe(8);
+  });
+});
+
+describe('film-room quick filters and linked context', () => {
+  const clips = [
+    {
+      clipId: 'flip-baron',
+      blueTeam: { id: 'blue' },
+      redTeam: { id: 'rival' },
+      leadFlip: true,
+      breakType: 'BARON_SETUP_COLLAPSE',
+    },
+    {
+      clipId: 'flip-dragon',
+      blueTeam: { id: 'blue' },
+      redTeam: { id: 'other' },
+      leadFlip: true,
+      breakType: 'DRAGON_SETUP_LOSS',
+    },
+    {
+      clipId: 'baron-no-flip',
+      blueTeam: { id: 'other' },
+      redTeam: { id: 'rival' },
+      leadFlip: false,
+      breakType: 'BARON_SETUP_COLLAPSE',
+    },
+  ] as TurningPointClip[];
+
+  it('combines lead-flip, break-type, and team filters and reports empty combinations', () => {
+    expect(
+      filterTurningPointClips(clips, {
+        teamId: 'rival',
+        leadFlipsOnly: true,
+        breakType: 'BARON_SETUP_COLLAPSE',
+      }).map((clip) => clip.clipId),
+    ).toEqual(['flip-baron']);
+    expect(
+      filterTurningPointClips(clips, {
+        teamId: 'rival',
+        leadFlipsOnly: true,
+        breakType: 'DRAGON_SETUP_LOSS',
+      }),
+    ).toEqual([]);
+  });
+
+  it('seeks two seconds before an objective event while clamping to the clip bounds', () => {
+    expect(getObjectiveSeekTime(125, 100, 160)).toBe(123);
+    expect(getObjectiveSeekTime(101, 100, 160)).toBe(100);
+    expect(getObjectiveSeekTime(200, 100, 160)).toBe(160);
+  });
+
+  it('creates linked-film context only for the matching breaking team', () => {
+    const clip = {
+      clipId: 'linked-clip',
+      breakingTeamId: 'rival',
+      breakingTeamName: 'Rival Five',
+      breakLabel: 'Baron setup collapse',
+      inflectionSec: 1800,
+      goldSwingBreaking: -3200,
+    } as TurningPointClip;
+    expect(getLinkedFilmContext(clip, 'rival')).toMatchObject({
+      clipId: 'linked-clip',
+      breakingTeamName: 'Rival Five',
+      breakLabel: 'Baron setup collapse',
+      inflectionSec: 1800,
+      goldSwingBreaking: -3200,
+    });
+    expect(getLinkedFilmContext(clip, 'another-team')).toBeNull();
+  });
+});
+
+describe('live map telemetry summary', () => {
+  it('counts alive players and preserves null vision and forward values', () => {
+    expect(
+      getLiveTelemetrySummary({
+        players: [
+          { id: 'b1', side: 'blue', x: 0, y: 0, alive: true, kills: 0, deaths: 0 },
+          { id: 'b2', side: 'blue', x: 0, y: 0, alive: false, kills: 0, deaths: 1 },
+          { id: 'r1', side: 'red', x: 0, y: 0, alive: true, kills: 1, deaths: 0 },
+        ],
+        blueVision: null,
+        redVision: 0,
+        blueForward: 32,
+        redForward: null,
+      }),
+    ).toEqual({ alive: '1v1', vision: '—', forward: '—' });
+    expect(
+      getLiveTelemetrySummary({
+        players: [],
+        blueVision: 0,
+        redVision: 0,
+        blueForward: 0,
+        redForward: 0,
+      }),
+    ).toEqual({ alive: '0v0', vision: '0 vs 0', forward: '0% vs 0%' });
   });
 });
 

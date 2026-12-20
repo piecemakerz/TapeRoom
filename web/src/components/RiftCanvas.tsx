@@ -9,7 +9,7 @@ import {
   interpolateFrame,
   projectRift,
 } from '../data/interpolation';
-import { buildPlayerTelemetry, getRecentPlayerTrail } from '../lib/riftTelemetry';
+import { buildPlayerTelemetry, getLiveTelemetrySummary, getRecentPlayerTrail } from '../lib/riftTelemetry';
 import type { TurningPointClip } from '../types';
 
 interface RiftCanvasProps {
@@ -84,6 +84,9 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   const telemetry = activePlayer
     ? buildPlayerTelemetry(activePlayer, clip.roster, focusPit)
     : null;
+  const liveTelemetry = getLiveTelemetrySummary(state);
+  const rotationPitPt = telemetry?.pit === 'BARON' ? baronPt : dragonPt;
+  const activePlayerPt = activePlayer ? projectRift(activePlayer.x, activePlayer.y) : null;
   const selectedTrail = useMemo(
     () => (activePlayerId ? getRecentPlayerTrail(clip.frames, activePlayerId, currentTime) : []),
     [clip.frames, currentTime, activePlayerId],
@@ -129,6 +132,12 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           <span className="team-label">{clip.redTeam.name}</span>
           <span className="side-dot red" />
         </div>
+      </div>
+
+      <div className="live-telemetry mono" aria-label="Live interpolated telemetry">
+        <span><strong>ALIVE</strong> {liveTelemetry.alive}</span>
+        <span><strong>VISION</strong> {liveTelemetry.vision}</span>
+        <span><strong>FWD</strong> {liveTelemetry.forward}</span>
       </div>
 
       {/* 100% Original Tactical Vector Summoner's Rift */}
@@ -354,6 +363,29 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+          )}
+
+          {activePlayer && activePlayerPt && rotationPitPt && telemetry && (
+            <g className="rotation-vector" pointerEvents="none" aria-hidden="true">
+              <line
+                x1={activePlayerPt.sx}
+                y1={activePlayerPt.sy}
+                x2={rotationPitPt.sx}
+                y2={rotationPitPt.sy}
+                stroke={activePlayer.side === 'blue' ? '#67E8F9' : '#FDA4AF'}
+                strokeWidth="2"
+                strokeDasharray="5 4"
+                strokeOpacity="0.92"
+              />
+              <g transform={`translate(${((activePlayerPt.sx + rotationPitPt.sx) / 2).toFixed(1)}, ${((activePlayerPt.sy + rotationPitPt.sy) / 2).toFixed(1)})`}>
+                <rect x="-22" y="-9" width="44" height="18" rx="9" fill="#07111F" stroke={activePlayer.side === 'blue' ? '#67E8F9' : '#FDA4AF'} strokeWidth="1" />
+                <text y="3.3" textAnchor="middle" fill="#F8FAFC" fontSize="9" fontFamily="JetBrains Mono" fontWeight="700">
+                  {telemetry.distanceToPit >= 1000
+                    ? `${(telemetry.distanceToPit / 1000).toFixed(1)}k`
+                    : `${Math.round(telemetry.distanceToPit)}`}
+                </text>
+              </g>
+            </g>
           )}
 
           {/* Live Kill / Objective Event Pulses */}

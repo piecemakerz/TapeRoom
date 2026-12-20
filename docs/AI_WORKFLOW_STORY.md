@@ -27,7 +27,7 @@ During Day 1 prototyping (prior to transitioning active feature development into
 
 ## 3. Phase 2–3 — Differentiation Engineering & Verification Log
 
-Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Junie (`Claude Opus 5.5`)** and Episode 2 using **Junie (`GPT-6.3 Astra`)**, both inside **JetBrains Air** sessions in **PyCharm 2026.3**. Captured PyCharm + Air screenshots are attached below for each completed episode.
+Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Junie (`Claude Opus 5.5`)**, and Episodes 2 (`5d360a1`) and 3 were executed using **Junie (`GPT-6.3 Astra`)**, all inside **JetBrains Air** sessions in **PyCharm 2026.3**. Captured PyCharm + Air screenshots are attached below for each completed episode.
 
 ### Episode 1 — X02 League-Relative Break Signals (`pipeline/`, `web/`)
 
@@ -51,6 +51,16 @@ Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Juni
 
 ![Episode 2 — PyCharm 2026.3 + JetBrains Air + Junie (GPT-6.3 Astra)](assets/workflow-ep2-air-junie-astra.png)
 
+### Episode 3 — Broadcast Film-Room Interaction & Linked Planner Context (`web/`, 2026-12-20)
+
+- **Problem / before:** Gold swings used one color, objective markers were passive, and the 60-second diagnosis had no compact keyboard, live telemetry, quick-filter, or explicit handoff context into the Fearless planner.
+- **Junie contribution:** Implemented with **Junie (`GPT-6.3 Astra`)** in **JetBrains Air**. Added zero-line split Blue/Red gold areas, objective-event seeks, keyboard transport and filtered-clip navigation, a live ALIVE/VISION/FWD strip and champion-to-pit distance vector, combined reel filters, and a team-matched linked-film planner banner with a return action.
+- **Verification:** `npm run verify` passed: `check:data` reported `0` GRID data leaks, Python tests passed `5/5`, Vitest passed `16/16`, TypeScript reported `0` errors, and the production build completed.
+- **Follow-up browser visual QA (2026-12-20, `1440×900` & `390×844`):** Verified `0` console errors and `0` failed HTTP requests on `http://127.0.0.1:5179/`. At `1440×900`, the entire `.scrubber-panel` fits cleanly above the fold (`bottom=873px <= 900px`) with Blue/Red split gold areas, clickable objective seeks, keyboard shortcut hint, live `ALIVE / VISION / FWD` strip, dashed champion-to-pit distance vector (`10.6k` pill from `Ryze · Loki` to Dragon Pit), left-reel quick filters (`120 → 99 → 56 → 120`), and the View 2 `LINKED FROM 60S FILM` bridge + `← Back to 60s Tape` return button. At `390×844`, confirmed `0` horizontal overflow, legible full team names, and clean single-line telemetry wrapping.
+- **Captured evidence (PyCharm 2026.3 + JetBrains Air + Junie `GPT-6.3 Astra`, 5-minute run):**
+
+![Episode 3 — PyCharm 2026.3 + JetBrains Air + Junie (GPT-6.3 Astra)](assets/workflow-ep3-air-junie-astra.png)
+
 ### Planned follow-ups
 
-- **Episode 3 — Reproducible IDE Workflow Evidence:** If run later, record which of PyCharm, JetBrains Air, and Junie were actually used for pipeline, web, and data-leak verification; attach only evidence that was captured.
+- **X04 LCS 2026 VOD Cross-Check & PyCharm Run Configuration Evidence:** Cross-check 3 flagship Cloud9 Kia 60-second clips against official LCS 2026 VOD timestamps and record reproducible runs of the committed `.idea/runConfigurations/` inside PyCharm 2026.3 before D-5 visual asset capture.
