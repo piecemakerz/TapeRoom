@@ -293,7 +293,7 @@ body {
 .center-stage {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -419,7 +419,7 @@ body {
 .rift-svg-wrap {
   position: relative;
   width: 100%;
-  max-width: 486px;
+  max-width: 460px;
   margin: 0 auto;
   aspect-ratio: 1 / 1;
 }
@@ -516,10 +516,10 @@ body {
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .scrubber-controls {

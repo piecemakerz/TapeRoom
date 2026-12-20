@@ -67,10 +67,13 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     [clip.frames, currentTime, showTrails],
   );
 
-  const activeEvents = useMemo(
-    () => clip.events.filter((ev) => currentTime >= ev.t - 0.5 && currentTime <= ev.t + 5.0),
-    [clip.events, currentTime],
-  );
+  const activeEvents = useMemo(() => {
+    const raw = clip.events.filter((ev) => currentTime >= ev.t - 0.5 && currentTime <= ev.t + 5.0);
+    const elderTimes = raw.filter((ev) => ev.kind === 'ELDER_DRAGON').map((ev) => ev.t);
+    return raw.filter(
+      (ev) => ev.kind !== 'DRAGON' || !elderTimes.some((et) => Math.abs(et - ev.t) <= 3),
+    );
+  }, [clip.events, currentTime]);
 
   const baronPt = projectRift(BARON_COORDS.x, BARON_COORDS.y);
   const dragonPt = projectRift(DRAGON_COORDS.x, DRAGON_COORDS.y);
@@ -90,8 +93,8 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     clip.geoMeta.blueSetupCount !== undefined &&
     clip.geoMeta.redSetupCount !== undefined;
   const pitBadgePt = focusPit === 'BARON' ? baronPt : dragonPt;
-  const pitBadgeX = Math.max(50, Math.min(MAP_SIZE - 50, pitBadgePt.sx + 48));
-  const pitBadgeY = Math.max(18, Math.min(MAP_SIZE - 18, pitBadgePt.sy - 38));
+  const pitBadgeX = Math.max(54, Math.min(MAP_SIZE - 54, pitBadgePt.sx));
+  const pitBadgeY = Math.max(20, Math.min(MAP_SIZE - 18, pitBadgePt.sy + 94));
   const selectedTrailPath = selectedTrail
     .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.sx.toFixed(1)} ${point.sy.toFixed(1)}`)
     .join(' ');
@@ -354,37 +357,51 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           )}
 
           {/* Live Kill / Objective Event Pulses */}
-          {activeEvents.map((ev, i) => {
-            const pt = projectRift(ev.x, ev.y);
-            const isObj = ev.kind !== 'KILL';
-            const ringColor = isObj ? '#FBBF24' : ev.side === 'blue' ? '#38BDF8' : '#FB7185';
-            return (
-              <g key={`ev-${ev.t}-${ev.kind}-${i}`}>
-                <circle
-                  cx={pt.sx}
-                  cy={pt.sy}
-                  r={isObj ? 26 : 19}
-                  fill={ringColor}
-                  fillOpacity="0.16"
-                  stroke={ringColor}
-                  strokeWidth="2"
-                />
-                <text
-                  x={pt.sx}
-                  y={pt.sy - (isObj ? 30 : 22)}
-                  textAnchor="middle"
-                  fill="#F8FAFC"
-                  fontSize="10"
-                  fontFamily="JetBrains Mono"
-                  fontWeight="700"
-                >
-                  {ev.kind === 'KILL'
-                    ? `KILL ${ev.actorChamp || ev.actorName}`
-                    : ev.kind.replace('_', ' ')}
-                </text>
-              </g>
-            );
-          })}
+          {(() => {
+            const placedLabels: { x: number; y: number }[] = [];
+            return activeEvents.map((ev, i) => {
+              const pt = projectRift(ev.x, ev.y);
+              const isObj = ev.kind !== 'KILL';
+              const ringColor = isObj ? '#FBBF24' : ev.side === 'blue' ? '#38BDF8' : '#FB7185';
+              let labelY = pt.sy - (isObj ? 32 : 22);
+              for (const prev of placedLabels) {
+                if (Math.abs(prev.x - pt.sx) < 64 && Math.abs(prev.y - labelY) < 15) {
+                  labelY = prev.y - 15;
+                }
+              }
+              labelY = Math.max(16, labelY);
+              placedLabels.push({ x: pt.sx, y: labelY });
+              return (
+                <g key={`ev-${ev.t}-${ev.kind}-${i}`}>
+                  <circle
+                    cx={pt.sx}
+                    cy={pt.sy}
+                    r={isObj ? 26 : 19}
+                    fill={ringColor}
+                    fillOpacity="0.16"
+                    stroke={ringColor}
+                    strokeWidth="2"
+                  />
+                  <text
+                    x={pt.sx}
+                    y={labelY}
+                    textAnchor="middle"
+                    fill="#F8FAFC"
+                    fontSize="10"
+                    fontFamily="JetBrains Mono"
+                    fontWeight="700"
+                    stroke="#070B12"
+                    strokeWidth="3"
+                    paintOrder="stroke"
+                  >
+                    {ev.kind === 'KILL'
+                      ? `KILL ${ev.actorChamp || ev.actorName}`
+                      : ev.kind.replace('_', ' ')}
+                  </text>
+                </g>
+              );
+            });
+          })()}
 
           {/* 10 Simultaneous Interpolated Players */}
           {state.players.map((pl) => {
