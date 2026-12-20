@@ -25,10 +25,20 @@ During Day 1 prototyping (prior to transitioning active feature development into
 
 ---
 
-## 3. Phase 2–3 — Hands-On Engineering in JetBrains PyCharm 2026.3 + Air / Junie (Upcoming Log)
+## 3. Phase 2–3 — Differentiation Engineering & Verification Log
 
-All Phase 2–3 core differentiation features, debugging sessions, test runs, and UI refinements will be executed inside **PyCharm 2026.3**, **JetBrains Air**, and **Junie**, and appended below chronologically with real commit hashes, prompt/review lessons, and screenshots:
+Tool attribution is per episode: Episode 1 below was executed using **Junie (`Claude Opus 5.5`)** inside a **JetBrains Air** session in **PyCharm 2026.3**. No uncaptured screenshot evidence is claimed here until attached explicitly.
 
-- **[Planned · Episode 1 — Fixing the X02 Backtest Tie in `pipeline/`]:** Use PyCharm Python Test Runner + Junie/Air to add team-specific mid/late discriminators (pre-objective `-15s` pit arrival advantage, Baron Power Play gold efficiency, 15m lead conversion, and 1–2 item spike fight win rates) so team-specific scouting beats the global Top-2 baseline (`76.7%`).
-- **[Planned · Episode 2 — Broadcast Canvas Interactivity & Mobile HUD Polish in `web/`]:** Use JetBrains Air / Junie to add interactive player/turret hover telemetry overlays on `RiftCanvas.tsx`, fix `390px` mobile Broadcast HUD team-name truncation, and add a 1-click Coach Film Brief export.
-- **[Planned · Episode 3 — Reproducible PyCharm Verification & Evidence]:** Execute `TapeRoom: Full GRID Pipeline`, `TapeRoom: Web Dev Server`, and `TapeRoom: Verify & Data Leak Guard` from PyCharm 2026.3 and attach captured workflow evidence + `.junie`/`.air` artifacts.
+### Episode 1 — X02 League-Relative Break Signals (`pipeline/`, `web/`)
+
+- **Problem / before:** The time-split LCS Split 3 Playoff backtest evaluated `n=30` breaks across four playoff teams. Team-frequency Top-1 matched `36.7%`; team Top-2 matched `76.7%`, exactly tied with the global Top-2 baseline (`76.7%`). Baron/Dragon-heavy league frequencies obscured team-specific differences.
+- **Junie contribution:** Added corpus league shares and percentage-point lift to team break profiles, pre-objective `-15s` pit setup delta/outnumbered rates, and three timing buckets. Added a separate team lift ranking to the backtest while retaining the original frequency Top-1/Top-2 and global Top-2 metrics. The UI now shows the current break's league comparison, the team's highest-lift break, pit setup metrics, and timing distribution. Synthetic unit tests cover the calculations and bucket boundaries.
+- **Method:** Rank each playoff team's pre-cutoff break-type share minus the pre-cutoff league share; ties resolve by count and then type name. The league-expected hit rate is the sum of training league shares for the predicted type(s), not the held-out outcome. This keeps the benchmark honest and prevents using playoff data to choose the prediction.
+- **After (same split and `n=30`):** Team-frequency Top-1 remained `36.7%`; team-frequency Top-2 remained `76.7%` vs global Top-2 `76.7%`. Lift Top-1 matched `13.3%` vs league-expected `25.1%` (**edge `-11.8pp`**); lift Top-2 matched `36.7%` vs league-expected `42.3%` (**difference `-5.6pp`**). The added global Top-1 baseline was `46.7%`; four teams had sufficient training history. The lift-based prediction did **not** improve predictive accuracy in this holdout.
+- **Pipeline and verification evidence:** `npm run pipeline` processed `745` series, `1,682` valid games, and `3,363` 14m+ clips in `29.6s`; role checks were `99.8%` first-scuttle jungler, `100.0%` support-lowest-CS, and `97.3%` raw-to-canonical role agreement. `npm run verify` passed: `check:data` found `0` GRID data leaks, Python tests `5/5`, web tests `7/7`, TypeScript typecheck, and production build.
+- **Interpretation / next experiment:** League-relative signals make profiles more descriptive but have not shown a predictive edge; the Top-2 tie is unchanged and both lift hit rates were below their expected league rates. Keep the results visible, avoid claiming a win over baseline, and test the lift ranking on a new time split or a larger held-out sample before changing that conclusion.
+
+### Planned follow-ups
+
+- **Episode 2 — Broadcast Canvas Interactivity & Mobile HUD Polish in `web/`:** Explore player/turret hover telemetry overlays on `RiftCanvas.tsx`, the `390px` mobile Broadcast HUD team-name truncation, and a 1-click Coach Film Brief export.
+- **Episode 3 — Reproducible IDE Workflow Evidence:** If run later, record which of PyCharm, JetBrains Air, and Junie were actually used for pipeline, web, and data-leak verification; attach only evidence that was captured.

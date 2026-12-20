@@ -23,7 +23,14 @@ from typing import Any
 
 from pipeline.grid_reader import MAP_BOUNDS, parse_series_file
 from pipeline.roles import infer_team_roles
-from pipeline.turning_points import BREAK_META, _find_frame_at, _gold_diff_blue, detect_turning_points
+from pipeline.turning_points import (
+    _find_frame_at,
+    _gold_diff_blue,
+    build_break_discriminators,
+    compute_league_baseline,
+    detect_turning_points,
+    rank_break_lift,
+)
 
 LICENSE_NOTICE = (
     "Match data provided by GRID. League of Legends is a trademark of Riot Games, Inc. "
@@ -176,6 +183,7 @@ def _settle_roles_and_aggregate(
     }
 
     # Aggregate team profiles
+    league_baseline = compute_league_baseline(all_clips)
     team_stats: dict[str, dict[str, Any]] = {}
 
     def _get(tid: str, name: str) -> dict[str, Any]:
@@ -201,6 +209,8 @@ def _settle_roles_and_aggregate(
                 "breaksAgainst": Counter(),
                 "breaksCaused": Counter(),
                 "breakSwingSum": defaultdict(int),
+                "breakClips": [],
+                "gainClips": [],
                 "championStats": defaultdict(lambda: {"picks": 0, "wins": 0, "roles": Counter()}),
                 "playerPools": defaultdict(
                     lambda: {"name": "", "roles": Counter(), "champions": defaultdict(lambda: {"picks": 0, "wins": 0})}
@@ -282,30 +292,17 @@ def _settle_roles_and_aggregate(
         if btid in team_stats:
             team_stats[btid]["breaksAgainst"][clip["breakType"]] += 1
             team_stats[btid]["breakSwingSum"][clip["breakType"]] += int(clip["goldSwingBreaking"])
+            team_stats[btid]["breakClips"].append(clip)
         if gtid in team_stats:
             team_stats[gtid]["breaksCaused"][clip["breakType"]] += 1
+            team_stats[gtid]["gainClips"].append(clip)
 
     profiles: list[dict[str, Any]] = []
     for tid, r in team_stats.items():
         if r["games"] < 3:
             continue
         total_breaks = sum(r["breaksAgainst"].values())
-        break_breakdown = []
-        for btype, cnt in r["breaksAgainst"].most_common():
-            avg_swing = round(r["breakSwingSum"][btype] / cnt)
-            meta = BREAK_META[btype]
-            break_breakdown.append(
-                {
-                    "breakType": btype,
-                    "label": meta["label"],
-                    "short": meta["short"],
-                    "count": cnt,
-                    "sharePct": round(100.0 * cnt / max(1, total_breaks), 1),
-                    "avgGoldSwing": avg_swing,
-                    "counterArchetype": meta["counterArchetype"],
-                    "draftAction": meta["draftAction"],
-                }
-            )
+        break_discriminators = build_break_discriminators(r["breakClips"], r["gainClips"], league_baseline)
 
         top_champs = []
         for champ, cs in sorted(
@@ -386,7 +383,14 @@ def _settle_roles_and_aggregate(
                 "avgForwardPct": avg_fwd,
                 "totalBreaksAgainst": total_breaks,
                 "totalBreaksCaused": sum(r["breaksCaused"].values()),
-                "breakBreakdown": break_breakdown,
+                "breakBreakdown": break_discriminators["breakBreakdown"],
+                "timingBreakdown": break_discriminators["timingBreakdown"],
+                "avgPitSetupDelta": break_discriminators["avgPitSetupDelta"],
+                "avgPitSetupDeltaWhenGaining": break_discriminators["avgPitSetupDeltaWhenGaining"],
+                "outnumberedBreakPct": break_discriminators["outnumberedBreakPct"],
+                "leagueOutnumberedBreakPct": break_discriminators["leagueOutnumberedBreakPct"],
+                "pitBreakSample": break_discriminators["pitBreakSample"],
+                "pitGainSample": break_discriminators["pitGainSample"],
                 "topChampions": top_champs,
                 "rosterPools": roster_pools,
             }
@@ -398,7 +402,7 @@ def _settle_roles_and_aggregate(
 
 def _run_time_split_backtest(game_summaries: list[dict[str, Any]], all_clips: list[dict[str, Any]]) -> dict[str, Any]:
     """External validity test (L02): train break profiles strictly BEFORE LCS Split 3 Playoffs,
-    then test whether actual Split 3 Playoff turning points match each opponent's top-2 scouted break types."""
+    then compare frequency- and league-relative team break predictions on Split 3 Playoffs."""
     playoff_series = {
         g["seriesId"] for g in game_summaries if "LCS - Split 3 2026" in g["event"] and "Playoff" in g["stage"]
     }
@@ -411,10 +415,20 @@ def _run_time_split_backtest(game_summaries: list[dict[str, Any]], all_clips: li
         prior_breaks.setdefault(btid, Counter())[c["breakType"]] += 1
 
     evaluated = 0
+    teams_evaluated: set[str] = set()
     top1_hits = 0
     top2_hits = 0
     baseline_hits = 0
-    global_top2 = [k for k, _ in Counter(c["breakType"] for c in train_clips).most_common(2)]
+    global_top1_hits = 0
+    lift_top1_hits = 0
+    lift_top2_hits = 0
+    lift_top1_expected = 0.0
+    lift_top2_expected = 0.0
+    global_breaks = Counter(c["breakType"] for c in train_clips)
+    global_total = sum(global_breaks.values())
+    league_share = {break_type: 100.0 * count / max(1, global_total) for break_type, count in global_breaks.items()}
+    global_top1 = [k for k, _ in global_breaks.most_common(1)]
+    global_top2 = [k for k, _ in global_breaks.most_common(2)]
 
     for c in test_clips:
         btid = c["breakingTeamId"]
@@ -422,13 +436,27 @@ def _run_time_split_backtest(game_summaries: list[dict[str, Any]], all_clips: li
         if not hist or sum(hist.values()) < 3:
             continue
         evaluated += 1
+        teams_evaluated.add(btid)
         top2 = [k for k, _ in hist.most_common(2)]
+        lift_ranked = rank_break_lift(hist, league_share)
+        lift_top2 = [row["breakType"] for row in lift_ranked[:2]]
         if c["breakType"] == top2[0]:
             top1_hits += 1
         if c["breakType"] in top2:
             top2_hits += 1
         if c["breakType"] in global_top2:
             baseline_hits += 1
+        if c["breakType"] in global_top1:
+            global_top1_hits += 1
+        if c["breakType"] == lift_top2[0]:
+            lift_top1_hits += 1
+        if c["breakType"] in lift_top2:
+            lift_top2_hits += 1
+        lift_top1_expected += league_share.get(lift_top2[0], 0.0) / 100.0
+        lift_top2_expected += sum(league_share.get(break_type, 0.0) for break_type in lift_top2) / 100.0
+
+    lift_top1_match_pct = round(100.0 * lift_top1_hits / max(1, evaluated), 1)
+    lift_top1_league_expected_pct = round(100.0 * lift_top1_expected / max(1, evaluated), 1)
 
     return {
         "splitDescription": "Train: pre-2026-09-10 matches -> Test: LCS Split 3 2026 Playoffs",
@@ -437,6 +465,17 @@ def _run_time_split_backtest(game_summaries: list[dict[str, Any]], all_clips: li
         "teamTop1MatchPct": round(100.0 * top1_hits / max(1, evaluated), 1),
         "teamTop2MatchPct": round(100.0 * top2_hits / max(1, evaluated), 1),
         "globalTop2BaselinePct": round(100.0 * baseline_hits / max(1, evaluated), 1),
+        "globalTop1BaselinePct": round(100.0 * global_top1_hits / max(1, evaluated), 1),
+        "liftTop1MatchPct": lift_top1_match_pct,
+        "liftTop2MatchPct": round(100.0 * lift_top2_hits / max(1, evaluated), 1),
+        "liftTop1LeagueExpectedPct": lift_top1_league_expected_pct,
+        "liftTop2LeagueExpectedPct": round(100.0 * lift_top2_expected / max(1, evaluated), 1),
+        "liftTop1EdgePp": round(lift_top1_match_pct - lift_top1_league_expected_pct, 1),
+        "teamsEvaluated": len(teams_evaluated),
+        "liftMethod": (
+            "Rank each team's training break share minus training league share; ties by count then break type. "
+            "League-expected hit rates sum training league shares of the predicted types."
+        ),
     }
 
 

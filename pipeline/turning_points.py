@@ -48,6 +48,156 @@ BREAK_META: dict[str, dict[str, str]] = {
     },
 }
 
+TIMING_WINDOWS = (
+    ("14-22m", 840, 1320),
+    ("22-32m", 1320, 1920),
+    ("32m+", 1920, None),
+)
+
+
+def timing_window_for(seconds: int) -> str:
+    if seconds < 1320:
+        return "14-22m"
+    if seconds < 1920:
+        return "22-32m"
+    return "32m+"
+
+
+def pit_setup_for_side(clip: dict[str, Any], side: str) -> tuple[int, int] | None:
+    geo = clip.get("geoMeta") or {}
+    if side not in {"blue", "red"} or geo.get("focusPit") not in {"BARON", "DRAGON"}:
+        return None
+    blue_count = geo.get("blueSetupCount")
+    red_count = geo.get("redSetupCount")
+    if blue_count is None or red_count is None:
+        return None
+    team_count, opp_count = (blue_count, red_count) if side == "blue" else (red_count, blue_count)
+    return int(team_count), int(opp_count)
+
+
+def compute_league_baseline(all_clips: list[dict[str, Any]]) -> dict[str, Any]:
+    break_counts = Counter(clip["breakType"] for clip in all_clips)
+    total_breaks = sum(break_counts.values())
+    timing_counts = Counter(timing_window_for(int(clip["inflectionSec"])) for clip in all_clips)
+    pit_deltas: list[int] = []
+    pit_outnumbered = 0
+    for clip in all_clips:
+        setup = pit_setup_for_side(clip, clip.get("breakingSide", ""))
+        if setup is None:
+            continue
+        team_count, opp_count = setup
+        pit_deltas.append(team_count - opp_count)
+        if team_count < opp_count:
+            pit_outnumbered += 1
+
+    return {
+        "breakSharePct": {
+            break_type: round(100.0 * count / max(1, total_breaks), 1)
+            for break_type, count in break_counts.items()
+        },
+        "timingSharePct": {
+            window: round(100.0 * timing_counts.get(window, 0) / max(1, total_breaks), 1)
+            for window, _, _ in TIMING_WINDOWS
+        },
+        "outnumberedBreakPct": round(100.0 * pit_outnumbered / len(pit_deltas), 1) if pit_deltas else None,
+        "avgPitSetupDelta": round(sum(pit_deltas) / len(pit_deltas), 1) if pit_deltas else None,
+        "pitSample": len(pit_deltas),
+    }
+
+
+def rank_break_lift(counter: Counter[str], league_share: dict[str, float]) -> list[dict[str, Any]]:
+    total = sum(counter.values())
+    ranked = []
+    for break_type, count in counter.items():
+        share_pct = round(100.0 * count / max(1, total), 1)
+        league_share_pct = round(league_share.get(break_type, 0.0), 1)
+        ranked.append(
+            {
+                "breakType": break_type,
+                "count": count,
+                "sharePct": share_pct,
+                "leagueSharePct": league_share_pct,
+                "liftPp": round(share_pct - league_share_pct, 1),
+            }
+        )
+    return sorted(ranked, key=lambda row: (-row["liftPp"], -row["count"], row["breakType"]))
+
+
+def build_break_discriminators(
+    break_clips: list[dict[str, Any]],
+    gain_clips: list[dict[str, Any]],
+    baseline: dict[str, Any],
+) -> dict[str, Any]:
+    break_counts = Counter(clip["breakType"] for clip in break_clips)
+    total_breaks = sum(break_counts.values())
+    break_swing_sum: dict[str, int] = defaultdict(int)
+    for clip in break_clips:
+        break_swing_sum[clip["breakType"]] += int(clip.get("goldSwingBreaking", 0))
+
+    break_breakdown = []
+    league_break_shares = baseline.get("breakSharePct", {})
+    for break_type, count in break_counts.most_common():
+        meta = BREAK_META[break_type]
+        share_pct = round(100.0 * count / max(1, total_breaks), 1)
+        league_share_pct = round(league_break_shares.get(break_type, 0.0), 1)
+        break_breakdown.append(
+            {
+                "breakType": break_type,
+                "label": meta["label"],
+                "short": meta["short"],
+                "count": count,
+                "sharePct": share_pct,
+                "leagueSharePct": league_share_pct,
+                "liftPp": round(share_pct - league_share_pct, 1),
+                "avgGoldSwing": round(break_swing_sum[break_type] / count),
+                "counterArchetype": meta["counterArchetype"],
+                "draftAction": meta["draftAction"],
+            }
+        )
+
+    timing_counts = Counter(timing_window_for(int(clip["inflectionSec"])) for clip in break_clips)
+    league_timing_shares = baseline.get("timingSharePct", {})
+    timing_breakdown = []
+    for window, _, _ in TIMING_WINDOWS:
+        count = timing_counts.get(window, 0)
+        share_pct = round(100.0 * count / max(1, total_breaks), 1)
+        league_share_pct = round(league_timing_shares.get(window, 0.0), 1)
+        timing_breakdown.append(
+            {
+                "window": window,
+                "count": count,
+                "sharePct": share_pct,
+                "leagueSharePct": league_share_pct,
+                "liftPp": round(share_pct - league_share_pct, 1),
+            }
+        )
+
+    break_setup = [
+        setup
+        for clip in break_clips
+        if (setup := pit_setup_for_side(clip, clip.get("breakingSide", ""))) is not None
+    ]
+    gain_setup = [
+        setup
+        for clip in gain_clips
+        if (setup := pit_setup_for_side(clip, clip.get("gainingSide", ""))) is not None
+    ]
+    break_deltas = [team_count - opp_count for team_count, opp_count in break_setup]
+    gain_deltas = [team_count - opp_count for team_count, opp_count in gain_setup]
+
+    return {
+        "breakBreakdown": break_breakdown,
+        "timingBreakdown": timing_breakdown,
+        "avgPitSetupDelta": round(sum(break_deltas) / len(break_deltas), 1) if break_deltas else None,
+        "avgPitSetupDeltaWhenGaining": round(sum(gain_deltas) / len(gain_deltas), 1) if gain_deltas else None,
+        "outnumberedBreakPct": round(100.0 * sum(delta < 0 for delta in break_deltas) / len(break_deltas), 1)
+        if break_deltas
+        else None,
+        "leagueOutnumberedBreakPct": baseline.get("outnumberedBreakPct"),
+        "pitBreakSample": len(break_deltas),
+        "pitGainSample": len(gain_deltas),
+    }
+
 
 def _gold_diff_blue(frame: dict[str, Any]) -> int:
     return int(frame["bg"]) - int(frame["rg"])
@@ -383,6 +533,7 @@ def aggregate_team_profiles(
     all_clips: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Build aggregated mid/late-game macro profiles & Fearless win-condition tables per team."""
+    league_baseline = compute_league_baseline(all_clips)
     team_stats: dict[str, dict[str, Any]] = {}
 
     def _get(tid: str, name: str) -> dict[str, Any]:
@@ -408,6 +559,8 @@ def aggregate_team_profiles(
                 "breaksAgainst": Counter(),
                 "breaksCaused": Counter(),
                 "breakSwingSum": defaultdict(int),
+                "breakClips": [],
+                "gainClips": [],
                 "championStats": defaultdict(lambda: {"picks": 0, "wins": 0, "roles": Counter()}),
                 "playerPools": defaultdict(lambda: {"name": "", "roles": Counter(), "champions": defaultdict(lambda: {"picks": 0, "wins": 0})}),
                 "bansAgainst": Counter(),
@@ -490,30 +643,17 @@ def aggregate_team_profiles(
         if btid in team_stats:
             team_stats[btid]["breaksAgainst"][clip["breakType"]] += 1
             team_stats[btid]["breakSwingSum"][clip["breakType"]] += int(clip["goldSwingBreaking"])
+            team_stats[btid]["breakClips"].append(clip)
         if gtid in team_stats:
             team_stats[gtid]["breaksCaused"][clip["breakType"]] += 1
+            team_stats[gtid]["gainClips"].append(clip)
 
     profiles: list[dict[str, Any]] = []
     for tid, r in team_stats.items():
         if r["games"] < 3:
             continue
         total_breaks = sum(r["breaksAgainst"].values())
-        break_breakdown = []
-        for btype, cnt in r["breaksAgainst"].most_common():
-            avg_swing = round(r["breakSwingSum"][btype] / cnt)
-            meta = BREAK_META[btype]
-            break_breakdown.append(
-                {
-                    "breakType": btype,
-                    "label": meta["label"],
-                    "short": meta["short"],
-                    "count": cnt,
-                    "sharePct": round(100.0 * cnt / max(1, total_breaks), 1),
-                    "avgGoldSwing": avg_swing,
-                    "counterArchetype": meta["counterArchetype"],
-                    "draftAction": meta["draftAction"],
-                }
-            )
+        break_discriminators = build_break_discriminators(r["breakClips"], r["gainClips"], league_baseline)
 
         # Top priority champions (enablers to ban or protect)
         top_champs = []
@@ -592,7 +732,14 @@ def aggregate_team_profiles(
                 "avgForwardPct": avg_fwd,
                 "totalBreaksAgainst": total_breaks,
                 "totalBreaksCaused": sum(r["breaksCaused"].values()),
-                "breakBreakdown": break_breakdown,
+                "breakBreakdown": break_discriminators["breakBreakdown"],
+                "timingBreakdown": break_discriminators["timingBreakdown"],
+                "avgPitSetupDelta": break_discriminators["avgPitSetupDelta"],
+                "avgPitSetupDeltaWhenGaining": break_discriminators["avgPitSetupDeltaWhenGaining"],
+                "outnumberedBreakPct": break_discriminators["outnumberedBreakPct"],
+                "leagueOutnumberedBreakPct": break_discriminators["leagueOutnumberedBreakPct"],
+                "pitBreakSample": break_discriminators["pitBreakSample"],
+                "pitGainSample": break_discriminators["pitGainSample"],
                 "topChampions": top_champs,
                 "rosterPools": roster_pools,
             }

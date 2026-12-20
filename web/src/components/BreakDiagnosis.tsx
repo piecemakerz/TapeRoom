@@ -1,19 +1,36 @@
 import React from 'react';
 import { formatClock, formatGoldShort } from '../data/interpolation';
-import type { TurningPointClip } from '../types';
+import { formatLiftPp, pickTopLiftBreak, summarizePitSetup, timingWindowForSec } from '../lib/breakLift';
+import type { TeamProfile, TurningPointClip } from '../types';
 
 interface BreakDiagnosisProps {
   clip: TurningPointClip;
+  breakingProfile?: TeamProfile;
   onJumpToEvent: (t: number) => void;
   onOpenFearlessPlan: (targetTeamId: string) => void;
 }
 
 export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
   clip,
+  breakingProfile,
   onJumpToEvent,
   onOpenFearlessPlan,
 }) => {
   const keyEvents = clip.events.filter((e) => e.kind !== 'KILL' || e.t >= clip.inflectionSec).slice(0, 7);
+  const currentBreak = breakingProfile?.breakBreakdown.find((row) => row.breakType === clip.breakType);
+  const topLiftBreak = breakingProfile ? pickTopLiftBreak(breakingProfile.breakBreakdown) : null;
+  const pitSetup = summarizePitSetup(clip);
+  const activeTimingWindow = timingWindowForSec(clip.inflectionSec);
+  const hasPitProfile =
+    breakingProfile?.outnumberedBreakPct != null ||
+    breakingProfile?.avgPitSetupDelta != null ||
+    breakingProfile?.avgPitSetupDeltaWhenGaining != null;
+  const hasLeagueBreakdown = !!breakingProfile?.breakBreakdown.some(
+    (row) => row.leagueSharePct !== undefined || row.liftPp !== undefined,
+  );
+  const hasTimingProfile = !!breakingProfile?.timingBreakdown?.length;
+  const setupDeltaText = (delta?: number | null) =>
+    delta === undefined || delta === null ? '—' : `${delta > 0 ? '+' : ''}${delta.toFixed(1)} players`;
 
   return (
     <aside className="diagnosis-rail">
@@ -53,6 +70,88 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
             ))}
           </ul>
         </div>
+
+        {breakingProfile && (hasLeagueBreakdown || hasPitProfile || pitSetup || hasTimingProfile) && (
+          <div className="diag-section league-diagnosis">
+            <h3>Vs League Baseline</h3>
+            {currentBreak && (currentBreak.leagueSharePct !== undefined || currentBreak.liftPp !== undefined) && (
+              <div className="league-metric-row">
+                <span>
+                  This break: {currentBreak.sharePct.toFixed(1)}% vs league{' '}
+                  {currentBreak.leagueSharePct?.toFixed(1) ?? '—'}%
+                </span>
+                {currentBreak.liftPp !== undefined && (
+                  <span className={`lift-chip ${currentBreak.liftPp >= 0 ? 'positive' : 'negative'}`}>
+                    {formatLiftPp(currentBreak.liftPp)}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {topLiftBreak?.liftPp !== undefined && (
+              <div className="league-metric-row">
+                <span>Top vulnerability: {topLiftBreak.short}</span>
+                <span className={`lift-chip ${topLiftBreak.liftPp >= 0 ? 'positive' : 'negative'}`}>
+                  {formatLiftPp(topLiftBreak.liftPp)}
+                </span>
+              </div>
+            )}
+
+            {breakingProfile.outnumberedBreakPct !== undefined && breakingProfile.outnumberedBreakPct !== null && (
+              <div className="league-metric-row">
+                <span>Outnumbered at -15s · n={breakingProfile.pitBreakSample ?? 0}</span>
+                <strong>
+                  {breakingProfile.outnumberedBreakPct.toFixed(1)}%{' '}
+                  <span className="muted">
+                    vs league {breakingProfile.leagueOutnumberedBreakPct?.toFixed(1) ?? '—'}%
+                  </span>
+                </strong>
+              </div>
+            )}
+
+            {(breakingProfile.avgPitSetupDelta != null ||
+              breakingProfile.avgPitSetupDeltaWhenGaining != null) && (
+              <div className="league-setup-summary">
+                <span>
+                  Setup delta · breaking {setupDeltaText(breakingProfile.avgPitSetupDelta)} (n=
+                  {breakingProfile.pitBreakSample ?? 0})
+                </span>
+                <span>
+                  gaining {setupDeltaText(breakingProfile.avgPitSetupDeltaWhenGaining)} (n=
+                  {breakingProfile.pitGainSample ?? 0})
+                </span>
+              </div>
+            )}
+
+            {pitSetup && (
+              <div className="league-current-setup">
+                <span>
+                  This {pitSetup.focusPit.toLowerCase()} at -15s: {pitSetup.teamCount} vs {pitSetup.oppCount}
+                </span>
+                <span className={pitSetup.outnumbered ? 'neg' : 'pos'}>
+                  {pitSetup.outnumbered ? 'Arrived outnumbered' : 'Not outnumbered'}
+                </span>
+              </div>
+            )}
+
+            {!!breakingProfile.timingBreakdown?.length && (
+              <div className="timing-breakdown">
+                {breakingProfile.timingBreakdown.map((timing) => (
+                  <div
+                    key={timing.window}
+                    className={`timing-row ${timing.window === activeTimingWindow ? 'active' : ''}`}
+                  >
+                    <span className="timing-label">{timing.window}</span>
+                    <span className="timing-track">
+                      <span className="timing-fill" style={{ width: `${Math.min(100, timing.sharePct)}%` }} />
+                    </span>
+                    <span className="timing-value mono">{timing.count} · {timing.sharePct.toFixed(1)}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="diag-section">
           <h3>Counter-Macro Draft Lever</h3>

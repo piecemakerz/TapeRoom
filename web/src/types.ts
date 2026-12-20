@@ -100,9 +100,19 @@ export interface BreakBreakdown {
   short: string;
   count: number;
   sharePct: number;
+  leagueSharePct?: number;
+  liftPp?: number;
   avgGoldSwing: number;
   counterArchetype: string;
   draftAction: string;
+}
+
+export interface TimingBreakdown {
+  window: '14-22m' | '22-32m' | '32m+';
+  count: number;
+  sharePct: number;
+  leagueSharePct?: number;
+  liftPp?: number;
 }
 
 export interface TeamChampionStat {
@@ -149,6 +159,13 @@ export interface TeamProfile {
   totalBreaksAgainst: number;
   totalBreaksCaused: number;
   breakBreakdown: BreakBreakdown[];
+  timingBreakdown?: TimingBreakdown[];
+  avgPitSetupDelta?: number | null;
+  avgPitSetupDeltaWhenGaining?: number | null;
+  outnumberedBreakPct?: number | null;
+  leagueOutnumberedBreakPct?: number | null;
+  pitBreakSample?: number;
+  pitGainSample?: number;
   topChampions: TeamChampionStat[];
   rosterPools: PlayerPool[];
 }
@@ -174,6 +191,14 @@ export interface CorpusSummary {
     teamTop1MatchPct: number;
     teamTop2MatchPct: number;
     globalTop2BaselinePct: number;
+    globalTop1BaselinePct?: number;
+    liftTop1MatchPct?: number;
+    liftTop2MatchPct?: number;
+    liftTop1LeagueExpectedPct?: number;
+    liftTop2LeagueExpectedPct?: number;
+    liftTop1EdgePp?: number;
+    teamsEvaluated?: number;
+    liftMethod?: string;
   };
 }
 

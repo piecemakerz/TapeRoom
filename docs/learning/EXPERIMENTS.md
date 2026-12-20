@@ -30,6 +30,14 @@
   - **시간순 외부 타당성 백테스트 (Train: 2026-09-10 이전 → Test: LCS Split 3 Playoffs 4시리즈, `n=30` 변곡점):** 팀별 상위 2개 Break Type 적중률 **`76.7%`**(Top-1 `36.7%`), 단 전체 리그 공통 Top-2 기준선 역시 **`76.7%`**로 동일함.
 - **정직한 해석 및 Phase 2 행동:** 포지션 추론·추출 속도·5종 클립 드라마는 목표를 크게 상회했으나, 거친 5분류 Break Type 빈도만으로는 팀별 Top-2가 전체 리그 기준선(바론/드래곤 집중)과 같다. Phase 2에서는 팀별 고유 변별력 지표(오브젝트 `-15s` 도착 인원 차, 15분 리드 전환율, 바론 파워플레이 골드 효율, 특정 사이드라인 취약 존)를 전면에 강화한다.
 
+### X02 Follow-up — League-Relative Break Signals (2026-12-20)
+
+- **Status / execution:** Complete. Re-ran `npm run pipeline` and passed the full `npm run verify` gate using the original time split and playoff sample.
+- **Prediction definition added:** Ranked each team's break types by training-window team share minus training-window league share in percentage points; ties resolve by team count descending, then type name. League-expected hit rate is the sum of training league shares for the predicted type(s).
+- **Observed results (4 teams, playoff `n=30`):** Existing team Top-1 `36.7%`, team Top-2 `76.7%`, and global Top-2 `76.7%` remain unchanged. Lift Top-1 matched `13.3%` vs league-expected `25.1%` (**edge `-11.8pp`**); lift Top-2 matched `36.7%` vs expected `42.3%` (**difference `-5.6pp`**). The added global Top-1 baseline was `46.7%`.
+- **Pipeline / quality checks:** Processed `745` series, `1,682` valid games, and `3,363` 14m+ turning points in `29.6s`. `npm run verify` confirmed `0` GRID data leaks; Python tests `5/5`, web tests `7/7`, TypeScript checking, and the production build passed.
+- **Honest interpretation / revised prediction:** The new signal can describe relative team differences, but lift-based hit rates were below league expectation on this holdout. The original Top-2 tie did not change; this sample does not support a claim that lift predicts better, so test a new time split or larger holdout before revisiting that conclusion.
+
 ---
 
 ## X03 — 1주차 말 외부 2인 5분 냉정 테스트 (L01 강제 게이트 · 계획)

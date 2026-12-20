@@ -278,6 +278,7 @@ export const App: React.FC = () => {
           {/* Right: 60s Break Diagnosis + Fearless Handoff */}
           <BreakDiagnosis
             clip={activeClip}
+            breakingProfile={pack.teams.find((team) => team.teamId === activeClip.breakingTeamId)}
             onJumpToEvent={(t) => {
               setIsPlaying(false);
               setCurrentTime(t);
@@ -308,6 +309,19 @@ export const App: React.FC = () => {
           lead flips) · Time-split LCS Playoff Top-2 Match: {pack.summary.backtest.teamTop2MatchPct}%
           (baseline {pack.summary.backtest.globalTop2BaselinePct}%, n=
           {pack.summary.backtest.evaluatedPlayoffBreaks})
+          {pack.summary.backtest.liftTop1MatchPct !== undefined &&
+            pack.summary.backtest.liftTop1LeagueExpectedPct !== undefined && (
+              <>
+                {' '}
+                · Lift Top-1: {pack.summary.backtest.liftTop1MatchPct}% vs league-expected{' '}
+                {pack.summary.backtest.liftTop1LeagueExpectedPct}% (edge{' '}
+                {pack.summary.backtest.liftTop1EdgePp !== undefined
+                  ? `${pack.summary.backtest.liftTop1EdgePp > 0 ? '+' : ''}${pack.summary.backtest.liftTop1EdgePp.toFixed(1)}pp`
+                  : '—'}
+                , teams=
+                {pack.summary.backtest.teamsEvaluated ?? '—'})
+              </>
+            )}
         </span>
         <span>{pack.licenseNotice}</span>
       </footer>

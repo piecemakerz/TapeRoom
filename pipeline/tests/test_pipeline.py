@@ -6,7 +6,14 @@ import unittest
 
 from pipeline.grid_reader import BARON_PIT, DRAGON_PIT, parse_series_envelopes
 from pipeline.roles import assign_and_settle_roles
-from pipeline.turning_points import aggregate_team_profiles, detect_turning_points
+from pipeline.build import _run_time_split_backtest
+from pipeline.turning_points import (
+    aggregate_team_profiles,
+    build_break_discriminators,
+    compute_league_baseline,
+    detect_turning_points,
+    timing_window_for,
+)
 
 
 def _make_player(pid: str, name: str, champ: str, x: float, y: float, minions: int, neutrals: int, alive: bool = True):
@@ -190,6 +197,76 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(profiles), 2)
         c9 = next(p for p in profiles if p["name"] == "Cloud9 Kia")
         self.assertEqual(c9["breakBreakdown"][0]["breakType"], "BARON_SETUP_COLLAPSE")
+        self.assertIn("liftPp", c9["breakBreakdown"][0])
+        self.assertIn("timingBreakdown", c9)
+
+    def test_league_share_and_team_lift_are_calculated(self) -> None:
+        clips = [
+            {"breakType": "BARON_SETUP_COLLAPSE", "breakingTeamId": "team-a", "gainingTeamId": "team-b", "breakingSide": "blue", "gainingSide": "red", "inflectionSec": 900, "goldSwingBreaking": -1000, "geoMeta": {"focusPit": "BARON", "blueSetupCount": 3, "redSetupCount": 2}},
+            {"breakType": "BARON_SETUP_COLLAPSE", "breakingTeamId": "team-b", "gainingTeamId": "team-a", "breakingSide": "red", "gainingSide": "blue", "inflectionSec": 1400, "goldSwingBreaking": -800, "geoMeta": {"focusPit": "BARON", "blueSetupCount": 1, "redSetupCount": 4}},
+            {"breakType": "BARON_SETUP_COLLAPSE", "breakingTeamId": "team-c", "gainingTeamId": "team-d", "breakingSide": "blue", "gainingSide": "red", "inflectionSec": 2000, "goldSwingBreaking": -700, "geoMeta": {"focusPit": "BARON", "blueSetupCount": 2, "redSetupCount": 2}},
+            {"breakType": "DRAGON_SOUL_THROW", "breakingTeamId": "team-c", "gainingTeamId": "team-d", "breakingSide": "blue", "gainingSide": "red", "inflectionSec": 900, "goldSwingBreaking": -600, "geoMeta": {"focusPit": "DRAGON", "blueSetupCount": 1, "redSetupCount": 3}},
+        ]
+        baseline = compute_league_baseline(clips)
+        profile = build_break_discriminators([clips[0]], [], baseline)
+        baron = profile["breakBreakdown"][0]
+        self.assertEqual(baron["leagueSharePct"], 75.0)
+        self.assertEqual(baron["sharePct"], 100.0)
+        self.assertEqual(baron["liftPp"], 25.0)
+
+    def test_outnumbered_setup_delta_and_timing_windows(self) -> None:
+        breaks = [
+            {"breakType": "BARON_SETUP_COLLAPSE", "breakingTeamId": "team-a", "gainingTeamId": "team-b", "breakingSide": "blue", "gainingSide": "red", "inflectionSec": 900, "goldSwingBreaking": -1000, "geoMeta": {"focusPit": "BARON", "blueSetupCount": 2, "redSetupCount": 4}},
+            {"breakType": "DRAGON_SOUL_THROW", "breakingTeamId": "team-a", "gainingTeamId": "team-b", "breakingSide": "red", "gainingSide": "blue", "inflectionSec": 1400, "goldSwingBreaking": -900, "geoMeta": {"focusPit": "DRAGON", "blueSetupCount": 3, "redSetupCount": 4}},
+        ]
+        gains = [
+            {"breakType": "BARON_SETUP_COLLAPSE", "breakingTeamId": "team-b", "gainingTeamId": "team-a", "breakingSide": "red", "gainingSide": "blue", "inflectionSec": 2000, "goldSwingBreaking": -800, "geoMeta": {"focusPit": "BARON", "blueSetupCount": 5, "redSetupCount": 2}},
+        ]
+        baseline = compute_league_baseline([*breaks, *gains])
+        profile = build_break_discriminators(breaks, gains, baseline)
+        self.assertEqual(profile["avgPitSetupDelta"], -0.5)
+        self.assertEqual(profile["avgPitSetupDeltaWhenGaining"], 3.0)
+        self.assertEqual(profile["outnumberedBreakPct"], 50.0)
+        self.assertEqual(profile["pitBreakSample"], 2)
+        self.assertEqual(profile["pitGainSample"], 1)
+        self.assertEqual([row["window"] for row in profile["timingBreakdown"]], ["14-22m", "22-32m", "32m+"])
+        self.assertEqual([timing_window_for(t) for t in (1319, 1320, 1919, 1920)], ["14-22m", "22-32m", "22-32m", "32m+"])
+
+        no_pit_clip = {
+            "breakType": "SIDE_LANE_OVEREXTENSION",
+            "breakingSide": "blue",
+            "inflectionSec": 900,
+            "goldSwingBreaking": -500,
+            "geoMeta": {"focusPit": None},
+        }
+        no_pit_profile = build_break_discriminators([no_pit_clip], [], compute_league_baseline([no_pit_clip]))
+        self.assertIsNone(no_pit_profile["outnumberedBreakPct"])
+        self.assertIsNone(no_pit_profile["avgPitSetupDelta"])
+        self.assertEqual(no_pit_profile["pitBreakSample"], 0)
+
+    def test_backtest_reports_lift_prediction_and_league_expected_rate(self) -> None:
+        train = [
+            {"seriesId": "regular", "date": "2026-08-01", "breakingTeamId": "team-a", "breakType": "DRAGON_SOUL_THROW"},
+            {"seriesId": "regular", "date": "2026-08-02", "breakingTeamId": "team-a", "breakType": "DRAGON_SOUL_THROW"},
+            {"seriesId": "regular", "date": "2026-08-03", "breakingTeamId": "team-a", "breakType": "BARON_SETUP_COLLAPSE"},
+            *[
+                {"seriesId": "regular", "date": "2026-08-04", "breakingTeamId": "team-other", "breakType": "BARON_SETUP_COLLAPSE"}
+                for _ in range(10)
+            ],
+        ]
+        tests = [
+            {"seriesId": "playoff", "date": "2026-09-20", "breakingTeamId": "team-a", "breakType": btype}
+            for btype in ("DRAGON_SOUL_THROW", "DRAGON_SOUL_THROW", "DRAGON_SOUL_THROW", "BARON_SETUP_COLLAPSE")
+        ]
+        result = _run_time_split_backtest(
+            [{"seriesId": "playoff", "event": "LCS - Split 3 2026", "stage": "Playoffs"}],
+            [*train, *tests],
+        )
+        self.assertEqual(result["teamsEvaluated"], 1)
+        self.assertEqual(result["liftTop1MatchPct"], 75.0)
+        self.assertEqual(result["liftTop2MatchPct"], 100.0)
+        self.assertGreater(result["liftTop1MatchPct"], result["liftTop1LeagueExpectedPct"])
+        self.assertIn("liftMethod", result)
 
     def test_corrupted_epoch_clock_is_guarded_safely(self) -> None:
         envs = _synthetic_envelopes()
