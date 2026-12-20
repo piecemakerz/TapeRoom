@@ -9,6 +9,9 @@ import {
   projectRift,
 } from '../data/interpolation';
 import { computeLiftPp, formatLiftPp, pickTopLiftBreak, summarizePitSetup, timingWindowForSec } from '../lib/breakLift';
+import { createCoachBrief, selectOpponentEvidence } from '../lib/coachBrief';
+import { buildPlayerTelemetry, distanceToPit, getRecentPlayerTrail, nearestObjectivePit } from '../lib/riftTelemetry';
+import type { FearlessPlanResult } from '../data/interpolation';
 import type { BreakBreakdown, ClipFrame, TeamProfile, TurningPointClip } from '../types';
 
 describe('TapeRoom 2D replay interpolation & Fearless counter math', () => {
@@ -156,6 +159,21 @@ describe('league-relative break diagnostics', () => {
     });
   });
 
+  it('keeps zero-player pit counts and reports missing setup counts as unavailable', () => {
+    const zeroCountClip = {
+      breakingSide: 'red',
+      geoMeta: { focusPit: 'DRAGON', blueSetupCount: 0, redSetupCount: 2 },
+    } as TurningPointClip;
+    const missingClip = {
+      breakingSide: 'red',
+      geoMeta: { focusPit: 'BARON', blueSetupCount: 2 },
+    } as TurningPointClip;
+
+    expect(summarizePitSetup(zeroCountClip)?.teamCount).toBe(2);
+    expect(summarizePitSetup(zeroCountClip)?.oppCount).toBe(0);
+    expect(summarizePitSetup(missingClip)).toBeNull();
+  });
+
   it('assigns exact 14m+, 22m, and 32m timing boundaries', () => {
     expect([1319, 1320, 1919, 1920].map(timingWindowForSec)).toEqual([
       '14-22m',
@@ -163,5 +181,160 @@ describe('league-relative break diagnostics', () => {
       '22-32m',
       '32m+',
     ]);
+  });
+});
+
+describe('interactive player telemetry', () => {
+  it('uses the focused pit, falls back to the nearest pit, and resolves a player by string ID', () => {
+    const player = {
+      id: 'player-1',
+      side: 'blue',
+      x: 4936,
+      y: 10388,
+      alive: false,
+      kills: 4,
+      deaths: 2,
+    } as const;
+    const roster = [{ id: 'player-1', name: 'Rook', champion: 'Azir', role: 'MID', side: 'blue' }] as const;
+
+    expect(distanceToPit(player, 'BARON')).toBe(0);
+    expect(nearestObjectivePit(player.x, player.y)).toBe('BARON');
+    expect(buildPlayerTelemetry(player, [...roster], 'DRAGON')).toMatchObject({
+      role: 'MID',
+      player: 'Rook',
+      champion: 'Azir',
+      kills: 4,
+      deaths: 2,
+      status: 'Dead',
+      pit: 'DRAGON',
+    });
+  });
+
+  it('keeps only the selected player movement points from the trailing 15 seconds', () => {
+    const frameAt = (t: number, x: number): ClipFrame => ({
+      t,
+      bg: 0,
+      rg: 0,
+      bv: null,
+      rv: null,
+      bf: null,
+      rf: null,
+      p: [['player-1', 'b', x, 8000, 1, 0, 0]],
+    });
+    const frames = [frameAt(80, 1000), frameAt(95, 2000), frameAt(100, 3000), frameAt(110, 4000)];
+    const trail = getRecentPlayerTrail(frames, 'player-1', 110);
+
+    expect(trail).toHaveLength(3);
+    expect(trail[0].sx).toBeCloseTo(projectRift(2000, 8000).sx);
+  });
+});
+
+describe('opponent coach brief', () => {
+  const opponent = {
+    teamId: 'rival-id',
+    name: 'Rival Five',
+    isLcs2026: true,
+    events: ['LCS Split 3'],
+    recentDate: '2026-10-01',
+    games: 20,
+    wins: 10,
+    winRatePct: 50,
+    blueWinRatePct: 50,
+    redWinRatePct: 50,
+    lead15ConversionPct: null,
+    lead15Sample: 0,
+    deficit15ComebackPct: null,
+    deficit15Sample: 0,
+    avgBaronPowerPlay: 0,
+    baronSample: 0,
+    avgEndVision: null,
+    avgForwardPct: null,
+    totalBreaksAgainst: 0,
+    totalBreaksCaused: 0,
+    breakBreakdown: [
+      {
+        breakType: 'BARON_SETUP_COLLAPSE',
+        label: 'Baron setup collapse',
+        short: 'Baron setup',
+        count: 4,
+        sharePct: 40,
+        leagueSharePct: 25,
+        liftPp: 15,
+        avgGoldSwing: -3000,
+        counterArchetype: 'Pick comp',
+        draftAction: 'Deny setup access',
+      },
+    ],
+    topChampions: [],
+    rosterPools: [],
+  } satisfies TeamProfile;
+  const otherOpponent = { ...opponent, teamId: 'other-id', name: 'Other Five' } as TeamProfile;
+  const clip = {
+    clipId: 'rival-clip',
+    event: 'LCS Split 3',
+    stage: 'Playoffs',
+    gameNumber: 2,
+    inflectionSec: 1800,
+    impactScore: 90,
+    breakingTeamId: 'rival-id',
+    breakingTeamName: 'Rival Five',
+    gainingTeamName: 'Cloud9 Kia',
+    breakingSide: 'red',
+    breakType: 'BARON_SETUP_COLLAPSE',
+    breakLabel: 'Baron setup collapse',
+    headline: 'Rival Five split before Baron',
+    diagnosis: ['Rival Five entered the river late.'],
+    goldSwingBreaking: -3200,
+    geoMeta: { focusPit: 'BARON', blueSetupCount: 0, redSetupCount: 2 },
+  } as TurningPointClip;
+  const plan = {
+    targetBans: [],
+    c9PicksByRole: {
+      TOP: { player: 'Top Player', champions: [{ champion: 'Gnar', picks: 4, winRatePct: 75 }] },
+      JGL: { player: 'Jungle Player', champions: [] },
+      MID: { player: 'Mid Player', champions: [] },
+      BOT: { player: 'Bot Player', champions: [] },
+      SUP: { player: 'Support Player', champions: [] },
+    },
+    lockedCount: 1,
+    deniedOpponentPicks: 4,
+  } as FearlessPlanResult;
+
+  it('builds Markdown with a team-matched diagnosis, league lift, setup counts, and active G1–G5 plan', () => {
+    const selectedClip = selectOpponentEvidence([clip], opponent.teamId, clip.clipId);
+    const brief = createCoachBrief({
+      opponent,
+      clip: selectedClip,
+      plan,
+      seriesGame: 2,
+      lockedChampions: ['Azir'],
+      licenseNotice: 'Match data provided by GRID. Not endorsed by Riot Games.',
+    });
+
+    expect(brief.markdown).toContain('**Opponent:** Rival Five');
+    expect(brief.markdown).toContain('Rival Five split before Baron');
+    expect(brief.markdown).toContain('+15.0pp vs avg');
+    expect(brief.markdown).toContain('Rival Five 2 vs Cloud9 Kia 0');
+    expect(brief.markdown).toContain('Fearless G1–G5 Plan · Active G2');
+    expect(brief.markdown).toContain('Burned champions: Azir.');
+    expect(brief.markdown).toContain('TOP · Top Player: Gnar (75% WR)');
+  });
+
+  it('selects only evidence for the selected opponent and rejects a mismatched clip', () => {
+    const unrelatedClip = { ...clip, clipId: 'other-clip', breakingTeamId: 'other-id', impactScore: 100 };
+
+    expect(selectOpponentEvidence([unrelatedClip, clip], opponent.teamId)?.clipId).toBe(clip.clipId);
+    expect(selectOpponentEvidence([clip], otherOpponent.teamId)).toBeNull();
+
+    const brief = createCoachBrief({
+      opponent: otherOpponent,
+      clip,
+      plan,
+      seriesGame: 1,
+      lockedChampions: [],
+      licenseNotice: 'GRID notice',
+    });
+    expect(brief.markdown).toContain('No turning-point diagnosis matched this opponent.');
+    expect(brief.markdown).not.toContain('Rival Five split before Baron');
   });
 });

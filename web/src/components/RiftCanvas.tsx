@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BARON_COORDS,
   DRAGON_COORDS,
@@ -9,6 +9,7 @@ import {
   interpolateFrame,
   projectRift,
 } from '../data/interpolation';
+import { buildPlayerTelemetry, getRecentPlayerTrail } from '../lib/riftTelemetry';
 import type { TurningPointClip } from '../types';
 
 interface RiftCanvasProps {
@@ -40,6 +41,14 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   onToggleNames,
   onToggleZones,
 }) => {
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [hoveredPlayerId, setHoveredPlayerId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedPlayerId(null);
+    setHoveredPlayerId(null);
+  }, [clip.clipId]);
+
   const rosterById = useMemo(
     () => new Map(clip.roster.map((p) => [p.id, p])),
     [clip.roster],
@@ -67,6 +76,25 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   const dragonPt = projectRift(DRAGON_COORDS.x, DRAGON_COORDS.y);
   const focusPit = clip.geoMeta.focusPit;
   const isPreRoll = currentTime < clip.inflectionSec;
+  const activePlayerId = hoveredPlayerId ?? selectedPlayerId;
+  const activePlayer = state.players.find((player) => player.id === activePlayerId);
+  const telemetry = activePlayer
+    ? buildPlayerTelemetry(activePlayer, clip.roster, focusPit)
+    : null;
+  const selectedTrail = useMemo(
+    () => (activePlayerId ? getRecentPlayerTrail(clip.frames, activePlayerId, currentTime) : []),
+    [clip.frames, currentTime, activePlayerId],
+  );
+  const hasPitSetup =
+    (focusPit === 'BARON' || focusPit === 'DRAGON') &&
+    clip.geoMeta.blueSetupCount !== undefined &&
+    clip.geoMeta.redSetupCount !== undefined;
+  const pitBadgePt = focusPit === 'BARON' ? baronPt : dragonPt;
+  const pitBadgeX = Math.max(50, Math.min(MAP_SIZE - 50, pitBadgePt.sx + 48));
+  const pitBadgeY = Math.max(18, Math.min(MAP_SIZE - 18, pitBadgePt.sy - 38));
+  const selectedTrailPath = selectedTrail
+    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.sx.toFixed(1)} ${point.sy.toFixed(1)}`)
+    .join(' ');
 
   return (
     <div className="rift-stage">
@@ -105,7 +133,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
         <svg
           viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`}
           className="rift-svg"
-          role="img"
+          role="group"
           aria-label={`2D tactical replay of ${clip.blueTeam.name} vs ${clip.redTeam.name}`}
         >
           <defs>
@@ -225,6 +253,34 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             </g>
           )}
 
+          {hasPitSetup && (
+            <g
+              transform={`translate(${pitBadgeX.toFixed(1)}, ${pitBadgeY.toFixed(1)})`}
+              aria-label={`${clip.geoMeta.blueSetupCount} Blue versus ${clip.geoMeta.redSetupCount} Red at ${focusPit?.toLowerCase()} pit, 15 seconds before the turning point`}
+            >
+              <rect
+                x="-48"
+                y="-11"
+                width="96"
+                height="22"
+                rx="5"
+                fill="#0B1220"
+                stroke={focusPit === 'BARON' ? '#C084FC' : '#FBBF24'}
+                strokeWidth="1.5"
+              />
+              <text
+                textAnchor="middle"
+                y="3.5"
+                fill="#F8FAFC"
+                fontSize="9"
+                fontFamily="JetBrains Mono"
+                fontWeight="700"
+              >
+                {clip.geoMeta.blueSetupCount}v{clip.geoMeta.redSetupCount} @ -15s
+              </text>
+            </g>
+          )}
+
           {/* Exact-Coordinate Structures / Turrets from GRID */}
           <g>
             {clip.towers.map((tw) => {
@@ -284,6 +340,19 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
               );
             })}
 
+          {selectedTrailPath && selectedTrail.length > 1 && activePlayer && (
+            <path
+              className="selected-player-trail"
+              d={selectedTrailPath}
+              fill="none"
+              stroke={activePlayer.side === 'blue' ? '#67E8F9' : '#FDA4AF'}
+              strokeWidth="4.5"
+              strokeOpacity="0.95"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
+
           {/* Live Kill / Objective Event Pulses */}
           {activeEvents.map((ev, i) => {
             const pt = projectRift(ev.x, ev.y);
@@ -324,12 +393,31 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             const roleLetter = meta ? ROLE_CHAR[meta.role] ?? '?' : '?';
             const fill = pl.side === 'blue' ? '#00AEEF' : '#F43F5E';
             const ring = pl.side === 'blue' ? '#E0F2FE' : '#FFE4E6';
+            const isSelected = activePlayerId === pl.id;
             return (
               <g
                 key={pl.id}
+                className="player-token"
                 transform={`translate(${pt.sx.toFixed(1)}, ${pt.sy.toFixed(1)})`}
                 opacity={pl.alive ? 1 : 0.42}
+                role="button"
+                tabIndex={0}
+                aria-pressed={selectedPlayerId === pl.id}
+                aria-label={`Inspect ${meta?.role ?? 'unknown role'} ${meta?.name ?? pl.id}, ${meta?.champion ?? 'unknown champion'}, ${pl.kills}/${pl.deaths}, ${pl.alive ? 'alive' : 'dead'}`}
+                data-selected={isSelected}
+                onMouseEnter={() => setHoveredPlayerId(pl.id)}
+                onMouseLeave={() => setHoveredPlayerId(null)}
+                onFocus={() => setHoveredPlayerId(pl.id)}
+                onBlur={() => setHoveredPlayerId(null)}
+                onClick={() => setSelectedPlayerId((current) => (current === pl.id ? null : pl.id))}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setSelectedPlayerId((current) => (current === pl.id ? null : pl.id));
+                  }
+                }}
               >
+                {isSelected && <circle r="15.5" fill="none" stroke={ring} strokeWidth="2" opacity="0.9" />}
                 <circle r="11.5" fill="#070B12" stroke={fill} strokeWidth="2.5" />
                 <circle r="8.5" fill={fill} fillOpacity={pl.alive ? 0.92 : 0.25} />
                 <text
@@ -370,6 +458,26 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             );
           })}
         </svg>
+        {telemetry && (
+          <aside className="player-telemetry-card" aria-live="polite" aria-label="Selected player telemetry">
+            <div className="player-telemetry-heading">
+              <span className={`side-dot ${activePlayer?.side}`} />
+              <strong>{telemetry.champion}</strong>
+              <span className="role-tag mono">{telemetry.role}</span>
+            </div>
+            <div className="player-telemetry-grid">
+              <span>Player</span><strong>{telemetry.player}</strong>
+              <span>K/D</span><strong className="mono">{telemetry.kills}/{telemetry.deaths}</strong>
+              <span>Status</span><strong className={telemetry.status === 'Alive' ? 'pos' : 'neg'}>{telemetry.status}</strong>
+              <span>To {telemetry.pit}</span>
+              <strong className="mono">
+                {telemetry.distanceToPit >= 1000
+                  ? `${(telemetry.distanceToPit / 1000).toFixed(1)}k units`
+                  : `${Math.round(telemetry.distanceToPit)} units`}
+              </strong>
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* Overlay Layer Toggles */}

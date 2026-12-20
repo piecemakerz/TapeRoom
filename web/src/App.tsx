@@ -3,8 +3,9 @@ import { BreakDiagnosis } from './components/BreakDiagnosis';
 import { FearlessPlanner } from './components/FearlessPlanner';
 import { GoldScrubber } from './components/GoldScrubber';
 import { RiftCanvas } from './components/RiftCanvas';
-import { formatClock, formatGoldShort } from './data/interpolation';
+import { computeFearlessPlan, formatClock, formatGoldShort } from './data/interpolation';
 import { loadTapeRoomPack } from './data/loader';
+import { createCoachBrief, selectOpponentEvidence } from './lib/coachBrief';
 import type { TapeRoomPack } from './types';
 
 type ActiveView = 'filmroom' | 'planner';
@@ -17,6 +18,8 @@ export const App: React.FC = () => {
   const [selectedClipId, setSelectedClipId] = useState<string>('');
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
   const [plannerTeamId, setPlannerTeamId] = useState<string>('');
+  const [lockedChampions, setLockedChampions] = useState<string[]>([]);
+  const [seriesGame, setSeriesGame] = useState<number>(3);
 
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
@@ -81,6 +84,24 @@ export const App: React.FC = () => {
     );
   }, [pack, filteredClips, selectedClipId]);
 
+  const coachBriefData = useMemo(() => {
+    if (!pack) return null;
+    const opponent = pack.teams.find((team) => team.teamId === plannerTeamId) ?? pack.teams[0];
+    if (!opponent) return null;
+    const c9Profile = pack.teams.find((team) => team.name.toLowerCase().includes('cloud9')) ?? pack.teams[0];
+    const plan = computeFearlessPlan(opponent, c9Profile, new Set(lockedChampions));
+    const evidence = selectOpponentEvidence(pack.clips, opponent.teamId, activeClip?.clipId);
+    const brief = createCoachBrief({
+      opponent,
+      clip: evidence,
+      plan,
+      seriesGame,
+      lockedChampions,
+      licenseNotice: pack.licenseNotice,
+    });
+    return { opponent, plan, evidence, brief };
+  }, [pack, plannerTeamId, activeClip, lockedChampions, seriesGame]);
+
   // Smooth 60fps replay clock loop
   useEffect(() => {
     if (!isPlaying || !activeClip || view !== 'filmroom') {
@@ -113,6 +134,8 @@ export const App: React.FC = () => {
     if (!clip) return;
     setSelectedClipId(clip.clipId);
     setCurrentTime(clip.startSec);
+    if (clip.breakingTeamId !== plannerTeamId) setLockedChampions([]);
+    setPlannerTeamId(clip.breakingTeamId);
     setIsPlaying(true);
     setView('filmroom');
   };
@@ -276,28 +299,45 @@ export const App: React.FC = () => {
           </section>
 
           {/* Right: 60s Break Diagnosis + Fearless Handoff */}
-          <BreakDiagnosis
-            clip={activeClip}
-            breakingProfile={pack.teams.find((team) => team.teamId === activeClip.breakingTeamId)}
-            onJumpToEvent={(t) => {
-              setIsPlaying(false);
-              setCurrentTime(t);
-            }}
-            onOpenFearlessPlan={(tid) => {
-              setPlannerTeamId(tid);
-              setView('planner');
-            }}
-          />
+          {coachBriefData && (
+            <BreakDiagnosis
+              clip={activeClip}
+              breakingProfile={pack.teams.find((team) => team.teamId === activeClip.breakingTeamId)}
+              coachBrief={coachBriefData.brief}
+              onJumpToEvent={(t) => {
+                setIsPlaying(false);
+                setCurrentTime(t);
+              }}
+              onOpenFearlessPlan={(tid) => {
+                if (tid !== plannerTeamId) setLockedChampions([]);
+                setPlannerTeamId(tid);
+                setView('planner');
+              }}
+            />
+          )}
         </main>
       ) : (
         <main>
-          <FearlessPlanner
-            teams={pack.teams}
-            clips={pack.clips}
-            selectedTeamId={plannerTeamId || pack.teams[0]?.teamId || ''}
-            onSelectTeam={(tid) => setPlannerTeamId(tid)}
-            onWatchClip={(cid) => handleSelectClip(cid)}
-          />
+          {coachBriefData ? (
+            <FearlessPlanner
+              teams={pack.teams}
+              clips={pack.clips}
+              selectedTeamId={coachBriefData.opponent.teamId}
+              onSelectTeam={(tid) => {
+                if (tid !== plannerTeamId) setLockedChampions([]);
+                setPlannerTeamId(tid);
+              }}
+              onWatchClip={(cid) => handleSelectClip(cid)}
+              lockedChampions={lockedChampions}
+              seriesGame={seriesGame}
+              plan={coachBriefData.plan}
+              coachBrief={coachBriefData.brief}
+              onLockedChampionsChange={setLockedChampions}
+              onSeriesGameChange={setSeriesGame}
+            />
+          ) : (
+            <div className="loading-box">No opponent profiles available for the Fearless planner.</div>
+          )}
         </main>
       )}
 

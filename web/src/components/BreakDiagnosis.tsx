@@ -1,11 +1,14 @@
 import React from 'react';
 import { formatClock, formatGoldShort } from '../data/interpolation';
 import { formatLiftPp, pickTopLiftBreak, summarizePitSetup, timingWindowForSec } from '../lib/breakLift';
+import { CoachBriefActions } from './CoachBriefActions';
+import type { CoachBrief } from '../lib/coachBrief';
 import type { TeamProfile, TurningPointClip } from '../types';
 
 interface BreakDiagnosisProps {
   clip: TurningPointClip;
   breakingProfile?: TeamProfile;
+  coachBrief: CoachBrief;
   onJumpToEvent: (t: number) => void;
   onOpenFearlessPlan: (targetTeamId: string) => void;
 }
@@ -13,6 +16,7 @@ interface BreakDiagnosisProps {
 export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
   clip,
   breakingProfile,
+  coachBrief,
   onJumpToEvent,
   onOpenFearlessPlan,
 }) => {
@@ -168,6 +172,7 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
         >
           Build Fearless Counter Plan vs {clip.breakingTeamName} →
         </button>
+        <CoachBriefActions brief={coachBrief} />
       </div>
 
       {/* Clickable Event Log */}

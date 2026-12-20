@@ -27,7 +27,7 @@ During Day 1 prototyping (prior to transitioning active feature development into
 
 ## 3. Phase 2–3 — Differentiation Engineering & Verification Log
 
-Tool attribution is per episode: Episode 1 below was executed using **Junie (`Claude Opus 5.5`)** inside a **JetBrains Air** session in **PyCharm 2026.3**. No uncaptured screenshot evidence is claimed here until attached explicitly.
+Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Junie (`Claude Opus 5.5`)** and Episode 2 using **Junie (`GPT-6.3 Astra`)**, both inside **JetBrains Air** sessions in **PyCharm 2026.3**. Captured PyCharm + Air screenshots are attached below for each completed episode.
 
 ### Episode 1 — X02 League-Relative Break Signals (`pipeline/`, `web/`)
 
@@ -37,8 +37,20 @@ Tool attribution is per episode: Episode 1 below was executed using **Junie (`Cl
 - **After (same split and `n=30`):** Team-frequency Top-1 remained `36.7%`; team-frequency Top-2 remained `76.7%` vs global Top-2 `76.7%`. Lift Top-1 matched `13.3%` vs league-expected `25.1%` (**edge `-11.8pp`**); lift Top-2 matched `36.7%` vs league-expected `42.3%` (**difference `-5.6pp`**). The added global Top-1 baseline was `46.7%`; four teams had sufficient training history. The lift-based prediction did **not** improve predictive accuracy in this holdout.
 - **Pipeline and verification evidence:** `npm run pipeline` processed `745` series, `1,682` valid games, and `3,363` 14m+ clips in `29.6s`; role checks were `99.8%` first-scuttle jungler, `100.0%` support-lowest-CS, and `97.3%` raw-to-canonical role agreement. `npm run verify` passed: `check:data` found `0` GRID data leaks, Python tests `5/5`, web tests `7/7`, TypeScript typecheck, and production build.
 - **Interpretation / next experiment:** League-relative signals make profiles more descriptive but have not shown a predictive edge; the Top-2 tie is unchanged and both lift hit rates were below their expected league rates. Keep the results visible, avoid claiming a win over baseline, and test the lift ranking on a new time split or a larger held-out sample before changing that conclusion.
+- **Captured evidence (`ab0f8cc`):**
+
+![Episode 1 — PyCharm 2026.3 + JetBrains Air + Junie (Claude Opus 5.5)](assets/workflow-ep1-air-junie-opus.jpg)
+
+### Episode 2 — Broadcast Canvas Interactivity & Coach Brief (`web/`, 2026-12-20)
+
+- **Problem / before:** At narrow widths the three-column broadcast HUD compressed team names beside their gold badges; map tokens were not inspectable, and coaches had no quick way to share the selected opponent's diagnosis and Fearless plan.
+- **Junie contribution:** Implemented with **Junie (`GPT-6.3 Astra`)** in **JetBrains Air**. Reflowed the HUD only at `480px` and below; added keyboard-accessible token hover/click telemetry (role, player, champion, K/D, alive/dead, active-pit distance), a highlighted recent 15-second trail, and a focused-pit `-15s` setup badge. Added opponent-ID-matched Markdown coach briefs with league-relative lift, setup counts and the active G1–G5 state, plus copy/manual fallback and print-only layout shared by diagnosis and planner views.
+- **Verification:** `npm run verify` passed with `PYTHONDONTWRITEBYTECODE=1`: data-leak guard reported `0` GRID leaks, Python tests passed `5/5`, web Vitest passed `12/12`, TypeScript checks passed, and the production build completed. Focused Vitest coverage includes pit distance, nearest/focused pit resolution, 15-second trail filtering, missing/zero setup counts, team-matched evidence, and Markdown brief contents.
+- **Follow-up browser visual QA (2026-12-20, `1440×900` & `390×844`):** Verified `0` console errors and `0` failed requests on `http://127.0.0.1:5179/`. At `1440×900`, the 2D Rift map (`bottom=689px`), Gold Swing waveform (`bottom=861px`), and scrubber slider (`bottom=887px`) fit above the fold, champion token click (`Ryze · Loki`) opens telemetry + 15s trail cleanly, and `Copy Coach Brief` works in both views. At `390×844`, `.broadcast-hud` displays full team names (`Cloud9 Kia` / `Disguised`) with `0` horizontal overflow. One minor polish item logged for Phase 3: at the exact Dragon/Elder kill frame, the `ELDER DRAGON` canvas label sits close to the `2v1 @ -15s` pit setup badge.
+- **Captured evidence (PyCharm 2026.3 + JetBrains Air + Junie `GPT-6.3 Astra`):**
+
+![Episode 2 — PyCharm 2026.3 + JetBrains Air + Junie (GPT-6.3 Astra)](assets/workflow-ep2-air-junie-astra.png)
 
 ### Planned follow-ups
 
-- **Episode 2 — Broadcast Canvas Interactivity & Mobile HUD Polish in `web/`:** Explore player/turret hover telemetry overlays on `RiftCanvas.tsx`, the `390px` mobile Broadcast HUD team-name truncation, and a 1-click Coach Film Brief export.
 - **Episode 3 — Reproducible IDE Workflow Evidence:** If run later, record which of PyCharm, JetBrains Air, and Junie were actually used for pipeline, web, and data-leak verification; attach only evidence that was captured.

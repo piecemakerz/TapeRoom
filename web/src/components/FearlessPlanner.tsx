@@ -1,5 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { computeFearlessPlan, formatGoldShort } from '../data/interpolation';
+import React, { useMemo } from 'react';
+import { formatGoldShort } from '../data/interpolation';
+import type { FearlessPlanResult } from '../data/interpolation';
+import { CoachBriefActions } from './CoachBriefActions';
+import type { CoachBrief } from '../lib/coachBrief';
 import type { Role, TeamProfile, TurningPointClip } from '../types';
 
 interface FearlessPlannerProps {
@@ -8,6 +11,12 @@ interface FearlessPlannerProps {
   selectedTeamId: string;
   onSelectTeam: (teamId: string) => void;
   onWatchClip: (clipId: string) => void;
+  lockedChampions: string[];
+  seriesGame: number;
+  plan: FearlessPlanResult;
+  coachBrief: CoachBrief;
+  onLockedChampionsChange: (champions: string[]) => void;
+  onSeriesGameChange: (game: number) => void;
 }
 
 const ROLES: Role[] = ['TOP', 'JGL', 'MID', 'BOT', 'SUP'];
@@ -18,9 +27,13 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
   selectedTeamId,
   onSelectTeam,
   onWatchClip,
+  lockedChampions,
+  seriesGame,
+  plan,
+  coachBrief,
+  onLockedChampionsChange,
+  onSeriesGameChange,
 }) => {
-  const [lockedChampions, setLockedChampions] = useState<string[]>([]);
-  const [seriesGame, setSeriesGame] = useState<number>(3);
 
   const c9Profile = useMemo(
     () => teams.find((t) => t.name.toLowerCase().includes('cloud9')) ?? teams[0],
@@ -31,11 +44,6 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
     [teams, selectedTeamId],
   );
 
-  const lockedSet = useMemo(() => new Set(lockedChampions), [lockedChampions]);
-  const plan = useMemo(
-    () => computeFearlessPlan(opponent, c9Profile, lockedSet),
-    [opponent, c9Profile, lockedSet],
-  );
 
   const teamClips = useMemo(
     () => clips.filter((c) => c.breakingTeamId === opponent.teamId),
@@ -43,13 +51,15 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
   );
 
   const toggleChampionLock = (champ: string) => {
-    setLockedChampions((prev) =>
-      prev.includes(champ) ? prev.filter((c) => c !== champ) : [...prev, champ],
+    onLockedChampionsChange(
+      lockedChampions.includes(champ)
+        ? lockedChampions.filter((locked) => locked !== champ)
+        : [...lockedChampions, champ],
     );
   };
 
   const simulateSeriesBurn = (gameNum: number) => {
-    setSeriesGame(gameNum);
+    onSeriesGameChange(gameNum);
     const burnCount = Math.max(0, (gameNum - 1) * 4);
     const pool = Array.from(
       new Set([
@@ -57,7 +67,7 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
         ...(c9Profile?.topChampions.slice(0, 10).map((c) => c.champion) ?? []),
       ]),
     );
-    setLockedChampions(pool.slice(0, burnCount));
+    onLockedChampionsChange(pool.slice(0, burnCount));
   };
 
   const topWeakness = opponent.breakBreakdown[0];
@@ -76,7 +86,6 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                 value={opponent.teamId}
                 onChange={(e) => {
                   onSelectTeam(e.target.value);
-                  setLockedChampions([]);
                 }}
                 aria-label="Select opponent team"
               >
@@ -105,14 +114,16 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
               type="button"
               className="btn-ghost mono"
               onClick={() => {
-                setSeriesGame(1);
-                setLockedChampions([]);
+                onSeriesGameChange(1);
+                onLockedChampionsChange([]);
               }}
             >
               Reset
             </button>
           </div>
         </div>
+
+        <CoachBriefActions brief={coachBrief} />
 
         {/* Opponent Mid/Late Macro Metrics Strip */}
         <div className="macro-metrics-strip">
