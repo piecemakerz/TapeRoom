@@ -1,0 +1,316 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BreakDiagnosis } from './components/BreakDiagnosis';
+import { FearlessPlanner } from './components/FearlessPlanner';
+import { GoldScrubber } from './components/GoldScrubber';
+import { RiftCanvas } from './components/RiftCanvas';
+import { formatClock, formatGoldShort } from './data/interpolation';
+import { loadTapeRoomPack } from './data/loader';
+import type { TapeRoomPack } from './types';
+
+type ActiveView = 'filmroom' | 'planner';
+
+export const App: React.FC = () => {
+  const [pack, setPack] = useState<TapeRoomPack | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<ActiveView>('filmroom');
+
+  const [selectedClipId, setSelectedClipId] = useState<string>('');
+  const [teamFilter, setTeamFilter] = useState<string>('ALL');
+  const [plannerTeamId, setPlannerTeamId] = useState<string>('');
+
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [speed, setSpeed] = useState<number>(2);
+  const [showTrails, setShowTrails] = useState<boolean>(true);
+  const [showNames, setShowNames] = useState<boolean>(true);
+  const [showZones, setShowZones] = useState<boolean>(true);
+
+  const rafRef = useRef<number | null>(null);
+  const lastFrameTsRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    loadTapeRoomPack()
+      .then((data) => {
+        if (!alive) return;
+        // Prioritize Cloud9 Kia 2026 lead-flip clips at the top of the default reel
+        const sortedClips = [...data.clips].sort((a, b) => {
+          const aC9 =
+            a.blueTeam.name.includes('Cloud9') || a.redTeam.name.includes('Cloud9') ? 1 : 0;
+          const bC9 =
+            b.blueTeam.name.includes('Cloud9') || b.redTeam.name.includes('Cloud9') ? 1 : 0;
+          if (aC9 !== bC9) return bC9 - aC9;
+          const a26 = a.event.includes('2026') ? 1 : 0;
+          const b26 = b.event.includes('2026') ? 1 : 0;
+          if (a26 !== b26) return b26 - a26;
+          return b.impactScore - a.impactScore;
+        });
+        const normalized: TapeRoomPack = { ...data, clips: sortedClips };
+        setPack(normalized);
+        if (sortedClips.length > 0) {
+          setSelectedClipId(sortedClips[0].clipId);
+          setCurrentTime(sortedClips[0].startSec);
+          setPlannerTeamId(sortedClips[0].breakingTeamId);
+        } else if (data.teams.length > 0) {
+          setPlannerTeamId(data.teams[0].teamId);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setError(err instanceof Error ? err.message : 'Failed to load TapeRoom telemetry');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const filteredClips = useMemo(() => {
+    if (!pack) return [];
+    if (teamFilter === 'ALL') return pack.clips;
+    return pack.clips.filter(
+      (c) => c.blueTeam.id === teamFilter || c.redTeam.id === teamFilter,
+    );
+  }, [pack, teamFilter]);
+
+  const activeClip = useMemo(() => {
+    if (!pack || pack.clips.length === 0) return null;
+    return (
+      filteredClips.find((c) => c.clipId === selectedClipId) ??
+      filteredClips[0] ??
+      pack.clips[0]
+    );
+  }, [pack, filteredClips, selectedClipId]);
+
+  // Smooth 60fps replay clock loop
+  useEffect(() => {
+    if (!isPlaying || !activeClip || view !== 'filmroom') {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      lastFrameTsRef.current = null;
+      return;
+    }
+
+    const tick = (now: number) => {
+      if (lastFrameTsRef.current !== null) {
+        const dtSec = ((now - lastFrameTsRef.current) / 1000) * speed;
+        setCurrentTime((prev) => {
+          const next = prev + dtSec;
+          return next >= activeClip.endSec ? activeClip.startSec : next;
+        });
+      }
+      lastFrameTsRef.current = now;
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      lastFrameTsRef.current = null;
+    };
+  }, [isPlaying, speed, activeClip, view]);
+
+  const handleSelectClip = (clipId: string) => {
+    const clip = pack?.clips.find((c) => c.clipId === clipId);
+    if (!clip) return;
+    setSelectedClipId(clip.clipId);
+    setCurrentTime(clip.startSec);
+    setIsPlaying(true);
+    setView('filmroom');
+  };
+
+  const handleCycleSpeed = () => {
+    setSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 4 : 1));
+  };
+
+  if (error) {
+    return (
+      <div className="loading-box">
+        <div>
+          <h2>TapeRoom telemetry failed to load</h2>
+          <p className="muted">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!pack) {
+    return (
+      <div className="loading-box">
+        <div className="mono">Booting TapeRoom 2D Tactical Film Room…</div>
+      </div>
+    );
+  }
+
+  const teamOptions = pack.teams.filter((t) =>
+    pack.clips.some((c) => c.blueTeam.id === t.teamId || c.redTeam.id === t.teamId),
+  );
+
+  return (
+    <div className="app-shell">
+      {/* Top Broadcast Navigation Header */}
+      <header className="top-bar">
+        <div className="brand-block">
+          <img src="./favicon.svg" alt="TapeRoom mark" className="brand-mark" />
+          <div>
+            <div className="brand-name">
+              <span>TapeRoom</span>
+              <span className="mode-pill mono">
+                {pack.mode === 'local-full'
+                  ? `Local Full Corpus · ${pack.summary.validGames.toLocaleString()} Games`
+                  : `Judge Demo §4(b) · ${pack.clips.length} Clips`}
+              </span>
+            </div>
+            <div className="brand-tag">
+              60-Second 2D LoL Tactical Film Room &amp; Fearless Win-Condition Planner
+            </div>
+          </div>
+        </div>
+
+        <nav className="nav-tabs" aria-label="Primary workflow steps">
+          <button
+            type="button"
+            className={`nav-tab ${view === 'filmroom' ? 'active' : ''}`}
+            onClick={() => setView('filmroom')}
+          >
+            1. 60s Turning-Point Film Room
+          </button>
+          <button
+            type="button"
+            className={`nav-tab ${view === 'planner' ? 'active' : ''}`}
+            onClick={() => setView('planner')}
+          >
+            2. Fearless Counter Planner
+          </button>
+        </nav>
+
+        <div className="header-stats mono">
+          <span>
+            Role Accuracy <strong>{pack.summary.roleVerification.firstScuttleByJunglerPct}%</strong>
+          </span>
+          <span>
+            Playoff Backtest{' '}
+            <strong>{pack.summary.backtest.teamTop2MatchPct}%</strong>
+          </span>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      {view === 'filmroom' && activeClip ? (
+        <main className="filmroom-grid">
+          {/* Left Rail: Auto-Cut 60s Turning-Point Reel */}
+          <aside className="panel-card reel-sidebar">
+            <h2 className="card-heading">Auto-Cut 60s Break Reels ({filteredClips.length})</h2>
+            <select
+              className="filter-select"
+              value={teamFilter}
+              onChange={(e) => {
+                setTeamFilter(e.target.value);
+              }}
+              aria-label="Filter turning points by team"
+            >
+              <option value="ALL">All Featured Matches ({pack.clips.length} clips)</option>
+              {teamOptions.map((t) => (
+                <option key={t.teamId} value={t.teamId}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+
+            <div className="reel-list">
+              {filteredClips.map((c) => (
+                <button
+                  key={c.clipId}
+                  type="button"
+                  className={`reel-item ${c.clipId === activeClip.clipId ? 'active' : ''}`}
+                  onClick={() => handleSelectClip(c.clipId)}
+                >
+                  <div className="reel-top">
+                    <span className={`break-pill ${c.leadFlip ? 'flip' : ''}`}>
+                      {c.leadFlip ? 'LEAD FLIP' : c.breakLabel}
+                    </span>
+                    <span className="mono neg">{formatGoldShort(c.goldSwingBreaking)}</span>
+                  </div>
+                  <div className="reel-title">
+                    {c.blueTeam.name} vs {c.redTeam.name} · G{c.gameNumber}
+                  </div>
+                  <div className="reel-meta mono">
+                    <span>
+                      {formatClock(c.inflectionSec)}–{formatClock(c.endSec)}
+                    </span>
+                    <span>{c.date}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          {/* Center: 2D Vector Rift Canvas + Gold Scrubber */}
+          <section className="center-stage">
+            <RiftCanvas
+              clip={activeClip}
+              currentTime={currentTime}
+              showTrails={showTrails}
+              showNames={showNames}
+              showZones={showZones}
+              onToggleTrails={() => setShowTrails((v) => !v)}
+              onToggleNames={() => setShowNames((v) => !v)}
+              onToggleZones={() => setShowZones((v) => !v)}
+            />
+            <GoldScrubber
+              clip={activeClip}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              speed={speed}
+              onSeek={(t) => {
+                setIsPlaying(false);
+                setCurrentTime(Math.max(activeClip.startSec, Math.min(activeClip.endSec, t)));
+              }}
+              onTogglePlay={() => setIsPlaying((v) => !v)}
+              onCycleSpeed={handleCycleSpeed}
+              onStep={(delta) => {
+                setIsPlaying(false);
+                setCurrentTime((prev) =>
+                  Math.max(activeClip.startSec, Math.min(activeClip.endSec, prev + delta)),
+                );
+              }}
+            />
+          </section>
+
+          {/* Right: 60s Break Diagnosis + Fearless Handoff */}
+          <BreakDiagnosis
+            clip={activeClip}
+            onJumpToEvent={(t) => {
+              setIsPlaying(false);
+              setCurrentTime(t);
+            }}
+            onOpenFearlessPlan={(tid) => {
+              setPlannerTeamId(tid);
+              setView('planner');
+            }}
+          />
+        </main>
+      ) : (
+        <main>
+          <FearlessPlanner
+            teams={pack.teams}
+            clips={pack.clips}
+            selectedTeamId={plannerTeamId || pack.teams[0]?.teamId || ''}
+            onSelectTeam={(tid) => setPlannerTeamId(tid)}
+            onWatchClip={(cid) => handleSelectClip(cid)}
+          />
+        </main>
+      )}
+
+      {/* Honest Telemetry & GRID License Footer */}
+      <footer className="footer-bar">
+        <span className="mono">
+          Corpus: {pack.summary.seriesParsed} series · {pack.summary.validGames} valid games ·{' '}
+          {pack.summary.totalTurningPoints} 14m+ breaks detected ({pack.summary.leadFlipTurningPoints}{' '}
+          lead flips) · Time-split LCS Playoff Top-2 Match: {pack.summary.backtest.teamTop2MatchPct}%
+          (baseline {pack.summary.backtest.globalTop2BaselinePct}%, n=
+          {pack.summary.backtest.evaluatedPlayoffBreaks})
+        </span>
+        <span>{pack.licenseNotice}</span>
+      </footer>
+    </div>
+  );
+};

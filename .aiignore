@@ -1,0 +1,17 @@
+# Sky's The Limit 2026 — GRID proprietary hackathon data (LICENSE §4(c) safeguard)
+# Prevents JetBrains AI Assistant and Junie from silently ingesting raw/derived GRID files.
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.parquet
+*.sqlite
+*.duckdb
+meta/
+series.csv
+data/
+.local-data/
+packs/local-*.json
+
+# Secrets & local environment
+.env
+.env.*

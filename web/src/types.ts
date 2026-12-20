@@ -1,0 +1,188 @@
+export type Side = 'blue' | 'red';
+export type Role = 'TOP' | 'JGL' | 'MID' | 'BOT' | 'SUP';
+
+/** [playerId, sideChar('b'|'r'), x, y, alive(1|0), kills, deaths] */
+export type CompactPlayerFrame = [string, string, number, number, number, number, number];
+
+export interface ClipFrame {
+  t: number;
+  bg: number;
+  rg: number;
+  bv: number | null;
+  rv: number | null;
+  bf: number | null;
+  rf: number | null;
+  p: CompactPlayerFrame[];
+}
+
+export interface ClipEvent {
+  t: number;
+  kind: 'KILL' | 'BARON' | 'DRAGON' | 'ELDER_DRAGON' | 'HERALD' | 'VOID_GRUB' | 'TOWER';
+  teamId: string;
+  side: string;
+  actorId: string;
+  actorName: string;
+  actorChamp?: string;
+  targetId?: string;
+  targetName?: string;
+  targetChamp?: string;
+  x: number;
+  y: number;
+}
+
+export interface TowerInfo {
+  id: string;
+  type: string;
+  side: string;
+  x: number;
+  y: number;
+  destroyedAt: number | null;
+}
+
+export interface RosterPlayer {
+  id: string;
+  name: string;
+  champion: string;
+  role: Role;
+  side: Side;
+}
+
+export interface TurningPointClip {
+  clipId: string;
+  seriesId: string;
+  gameId: string;
+  gameNumber: number;
+  event: string;
+  stage: string;
+  date: string;
+  patch: string;
+  durationSec: number;
+  startSec: number;
+  inflectionSec: number;
+  endSec: number;
+  impactScore: number;
+  leadFlip: boolean;
+  breakType: string;
+  breakLabel: string;
+  counterArchetype: string;
+  draftAction: string;
+  headline: string;
+  eventSummary: string;
+  diagnosis: string[];
+  blueTeam: { id: string; name: string; won: boolean };
+  redTeam: { id: string; name: string; won: boolean };
+  breakingTeamId: string;
+  breakingTeamName: string;
+  breakingSide: Side;
+  gainingTeamId: string;
+  gainingTeamName: string;
+  gainingSide: Side;
+  goldBeforeBreaking: number;
+  goldAfterBreaking: number;
+  goldSwingBreaking: number;
+  geoMeta: {
+    focusPit?: 'BARON' | 'DRAGON' | null;
+    blueSetupCount?: number;
+    redSetupCount?: number;
+    isolatedAt?: [number, number];
+    towersFallen?: number;
+    killsInWindow?: number;
+  };
+  roster: RosterPlayer[];
+  towers: TowerInfo[];
+  frames: ClipFrame[];
+  events: ClipEvent[];
+}
+
+export interface BreakBreakdown {
+  breakType: string;
+  label: string;
+  short: string;
+  count: number;
+  sharePct: number;
+  avgGoldSwing: number;
+  counterArchetype: string;
+  draftAction: string;
+}
+
+export interface TeamChampionStat {
+  champion: string;
+  role: Role;
+  picks: number;
+  wins: number;
+  winRatePct: number;
+  bansAgainst: number;
+}
+
+export interface PlayerPool {
+  playerId: string;
+  name: string;
+  role: Role;
+  games: number;
+  champions: {
+    champion: string;
+    picks: number;
+    wins: number;
+    winRatePct: number;
+  }[];
+}
+
+export interface TeamProfile {
+  teamId: string;
+  name: string;
+  isLcs2026: boolean;
+  events: string[];
+  recentDate: string;
+  games: number;
+  wins: number;
+  winRatePct: number;
+  blueWinRatePct: number;
+  redWinRatePct: number;
+  lead15ConversionPct: number | null;
+  lead15Sample: number;
+  deficit15ComebackPct: number | null;
+  deficit15Sample: number;
+  avgBaronPowerPlay: number;
+  baronSample: number;
+  avgEndVision: number | null;
+  avgForwardPct: number | null;
+  totalBreaksAgainst: number;
+  totalBreaksCaused: number;
+  breakBreakdown: BreakBreakdown[];
+  topChampions: TeamChampionStat[];
+  rosterPools: PlayerPool[];
+}
+
+export interface CorpusSummary {
+  seriesParsed: number;
+  validGames: number;
+  totalTurningPoints: number;
+  leadFlipTurningPoints: number;
+  teamsProfiled: number;
+  pipelineSeconds: number;
+  roleVerification: {
+    totalPlayerSlots: number;
+    firstScuttleByJunglerPct: number;
+    firstScuttleSampleCount: number;
+    supportLowestCsPct: number;
+    rawMatchesCanonicalRolePct: number;
+  };
+  backtest: {
+    splitDescription: string;
+    playoffSeriesCount: number;
+    evaluatedPlayoffBreaks: number;
+    teamTop1MatchPct: number;
+    teamTop2MatchPct: number;
+    globalTop2BaselinePct: number;
+  };
+}
+
+export interface TapeRoomPack {
+  mode: 'local-full' | 'hosted-demo-excerpt';
+  generatedAt: string;
+  licenseNotice: string;
+  mapBounds: { minX: number; maxX: number; minY: number; maxY: number };
+  summary: CorpusSummary;
+  teams: TeamProfile[];
+  clips: TurningPointClip[];
+}

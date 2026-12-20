@@ -1,0 +1,20 @@
+{
+  "name": "taperoom",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TapeRoom — 60-second interactive 2D League of Legends tactical film room & Fearless Draft win-condition planner (Cloud9 x JetBrains Sky's The Limit Hackathon 2026)",
+  "license": "MIT",
+  "scripts": {
+    "pipeline": "python -m pipeline.build",
+    "pipeline:fast": "python -m pipeline.build --lcs-only",
+    "test:py": "python -m unittest discover -s pipeline/tests -v",
+    "check:data": "node scripts/check-data-leak.mjs",
+    "dev": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "preview": "npm --prefix web run preview",
+    "typecheck": "npm --prefix web run typecheck",
+    "test:web": "npm --prefix web run test",
+    "test": "npm run test:py && npm run test:web",
+    "verify": "npm run check:data && npm run test:py && npm run typecheck && npm run test:web && npm run build"
+  }
+}
