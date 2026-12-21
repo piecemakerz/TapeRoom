@@ -194,8 +194,8 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
       {/* Original schematic terrain with player telemetry projected from source coordinates. */}
       <div className="rift-svg-wrap">
         {(['blue', 'red'] as const).map((side) => (
-          <div key={side} className={`side-lineup ${side}`} aria-label={`${side} players`}>
-            <span className="eyebrow mono">{side === 'blue' ? '● Blue' : '◆ Red'} · Inspect</span>
+          <div key={side} className={`side-lineup ${side}`} aria-label={`${side} players`} title="Click any player to inspect pit distance">
+            <span className="eyebrow mono">{side === 'blue' ? '● Blue' : '◆ Red'}</span>
             {lineups.filter((player) => player.side === side).map((player) => {
               const token = tokens.find((item) => item.id === player.id);
               return (
@@ -439,7 +439,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           Champions
         </button>
         <span className="map-meta mono">
-          {clip.event} · {clip.stage} · Patch {clip.patch || '—'}
+          {clip.event} · Patch {clip.patch || '—'}
         </span>
       </div>
     </div>

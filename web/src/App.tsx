@@ -6,7 +6,6 @@ import { GoldScrubber } from './components/GoldScrubber';
 import { RiftCanvas } from './components/RiftCanvas';
 import { computeFearlessPlan, formatClock, formatGoldShort } from './data/interpolation';
 import { loadTapeRoomPack } from './data/loader';
-import { pickTopLiftBreak } from './lib/breakLift';
 import { createCoachBrief } from './lib/coachBrief';
 import { getHomeProfile, getSeriesLocks } from './lib/draft';
 import { activeLeadChange, replayMoments } from './lib/replayVisuals';
@@ -264,9 +263,6 @@ export const App: React.FC = () => {
   }
 
   const focusProfile = pack.teams.find((team) => team.teamId === plannerTeamId);
-  const focusVulnerability = focusProfile
-    ? pickTopLiftBreak(focusProfile.breakBreakdown) ?? focusProfile.breakBreakdown[0]
-    : undefined;
 
   const handleSelectOpponent = (teamId: string) => {
     const nextClip = selectFocusClip(filteredClips, teamId, selectedClipId);
@@ -304,17 +300,7 @@ export const App: React.FC = () => {
           </select>
         </label>
 
-        <div className="header-focus-cue" aria-live="polite">
-          <span>Profile high</span>
-          <strong>{focusVulnerability?.short ?? activeClip?.breakLabel ?? 'No break profile'}</strong>
-          {focusVulnerability?.liftPp !== undefined && (
-            <span className={`lift-chip ${focusVulnerability.liftPp >= 0 ? 'positive' : 'negative'}`}>
-              {focusVulnerability.liftPp > 0 ? '+' : ''}{focusVulnerability.liftPp.toFixed(1)}pp
-            </span>
-          )}
-        </div>
-
-        <button type="button" className="filter-disclosure" aria-controls="tape-filters" aria-expanded={filtersOpen}
+        <button type="button" className={`filter-disclosure ${filtersOpen ? 'open' : ''}`} aria-controls="tape-filters" aria-expanded={filtersOpen}
           onClick={() => setFiltersOpen(!filtersOpen)}>
           Filters{leadFlipsOnly || teamFilter !== 'ALL' || breakTypeFilter !== 'ALL' ? ' •' : ''}
         </button>
@@ -361,16 +347,6 @@ export const App: React.FC = () => {
 
       <main className="studio-grid">
         <section className="tape-column" aria-label="The Tape">
-          <div className="stage-heading">
-            <div>
-              <span className="eyebrow mono">FILM ROOM</span>
-              <strong>{activeClip ? activeClip.headline : `${focusProfile?.name ?? 'Opponent'} · no matching tape`}</strong>
-            </div>
-            <span className="stage-cut mono">
-              14m+ · 60s analysis
-            </span>
-          </div>
-
           {activeClip ? (
             <section ref={stageRef} className="center-stage" data-flip={change?.side} aria-label="60-second tactical replay">
               <RiftCanvas
@@ -412,10 +388,9 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          <section className="tape-reel" aria-label="Opponent turning-point tape">
+          <section className="tape-reel" aria-label="Opponent turning-point tape" title="Keyboard: Space Play · ←/→ ±5s · B Break · J/K Cuts">
             <div className="tape-reel-heading">
               <span className="eyebrow mono">CUTS · {focusedClips.length}</span>
-              <span className="reel-hint mono">J/K</span>
             </div>
             {focusedClips.length > 0 ? (
               <div className="reel-list">
@@ -457,16 +432,11 @@ export const App: React.FC = () => {
                 </button>
               </div>
             )}
-            <span className="shortcut-guide mono">Space Play · ←/→ ±5s · B Break</span>
           </section>
         </section>
 
         <aside ref={bookRef} className="book-pane" aria-label="The Call">
           <div className="book-topbar">
-            <div className="book-heading">
-              <span className="eyebrow mono">THE CALL</span>
-              <strong>{focusProfile?.name ?? 'Opponent'} · Coaching workspace</strong>
-            </div>
             <nav className="book-switcher" aria-label="Coaching views">
               <button
                 type="button"
@@ -547,14 +517,13 @@ export const App: React.FC = () => {
 
       <footer className="footer-bar">
         <span className="footer-metrics mono">
-          {pack.summary.seriesParsed} series · {pack.summary.validGames} valid games · {pack.summary.totalTurningPoints} 14m+ breaks ·
-          {' '}LCS Top-2 {pack.summary.backtest.teamTop2MatchPct}% vs baseline {pack.summary.backtest.globalTop2BaselinePct}%
+          {pack.summary.seriesParsed} series · {pack.summary.validGames.toLocaleString()} games · {pack.summary.totalTurningPoints.toLocaleString()} breaks
         </span>
         <span className="license-notice">{notice}</span>
         <details className="source-note">
           <summary>Data notes</summary>
           <p>{pack.licenseNotice} First scuttle by jungler: {pack.summary.roleVerification.firstScuttleByJunglerPct}%.
-            {' '}Backtest: {pack.summary.backtest.evaluatedPlayoffBreaks} playoff breaks. Descriptive, not a win prediction.</p>
+            {' '}Backtest ({pack.summary.backtest.evaluatedPlayoffBreaks} playoff breaks): LCS Top-2 {pack.summary.backtest.teamTop2MatchPct}% vs baseline {pack.summary.backtest.globalTop2BaselinePct}%. Descriptive, not a win prediction.</p>
         </details>
       </footer>
     </div>

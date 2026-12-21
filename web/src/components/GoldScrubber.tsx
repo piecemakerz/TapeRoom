@@ -94,8 +94,10 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
         </div>
 
         <div className="gold-current-readout mono" aria-label={`Current ${currentLead.toLowerCase()} gold lead ${currentAmount}`}>
-          <strong className={currentSide}>{currentLead} {currentAmount}</strong>
-          <span>Gold lead · {changes.length} {changes.length === 1 ? 'flip' : 'flips'}</span>
+          <span className="sr-only">{currentLead} {currentAmount}</span>
+          <span className={`flip-count-pill ${changes.length > 0 ? 'has-flips' : ''}`}>
+            {changes.length} {changes.length === 1 ? 'lead flip' : 'lead flips'}
+          </span>
         </div>
       </div>
 
@@ -288,7 +290,7 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
 
       <div className="gold-time-axis mono" aria-hidden="true">
         <span>{formatClock(clip.startSec)}</span>
-        <span><span className="legend-blue">▲ Blue</span> · zero · <span className="legend-red">▼ Red</span>　 <span className="axis-inflection">┆ Break</span></span>
+        <span><span className="legend-blue">▲ Blue</span> · <span className="legend-red">▼ Red</span> · <span className="axis-inflection">┆ Break</span></span>
         <span>{formatClock(clip.endSec)}</span>
       </div>
 

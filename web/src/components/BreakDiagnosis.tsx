@@ -67,86 +67,122 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
   return (
     <section className="diagnosis-rail" aria-label="Coaching diagnosis and draft lever">
       <div className="brief-sheet">
-        <div className="diagnosis-topline">
-          <div className="badge-row">
-            <span className={`break-pill ${clip.leadFlip ? 'flip' : ''}`}>
-              {liveFlip ?? (clip.leadFlip ? 'LEAD FLIP' : 'GOLD SWING')}
-            </span>
-            <span className="mono muted" title="Analysis reference time, not an objective timestamp">
-              Ref {formatClock(clip.inflectionSec)} · G{clip.gameNumber}
-            </span>
+        <section className="brief-card brief-hero-card">
+          <div className="diagnosis-topline">
+            <div className="badge-row">
+              <span className={`break-pill ${clip.leadFlip ? 'flip' : ''}`}>
+                {liveFlip ?? (clip.leadFlip ? 'LEAD FLIP' : 'GOLD SWING')}
+              </span>
+              <span className="mono muted" title="Analysis reference time, not an objective timestamp">
+                {formatClock(clip.inflectionSec)} · G{clip.gameNumber}
+              </span>
+            </div>
+            <span className="eyebrow mono">{selfScout ? 'Self-scout' : 'Opponent'} · {clip.breakingTeamName}</span>
           </div>
-          <span className="eyebrow mono">{selfScout ? 'Self-scout' : 'Opponent'} · {clip.breakingTeamName}</span>
-        </div>
 
-        <div className="diagnosis-lede">
-          <div>
-            <h2 className="diag-title">{clip.breakLabel}</h2>
-            <p className="diag-sub">
-              {clip.breakingTeamName} gold diff {formatGoldShort(clip.goldBeforeBreaking)} → {formatGoldShort(clip.goldAfterBreaking)}
-            </p>
+          <div className="diagnosis-lede">
+            <div>
+              <h2 className="diag-title">{clip.breakLabel}</h2>
+              <div className="diag-meta-row">
+                <span className="diag-sub mono">
+                  {formatGoldShort(clip.goldBeforeBreaking)} → {formatGoldShort(clip.goldAfterBreaking)}
+                </span>
+                {clip.eventSummary && <span className="trigger-chip">{clip.eventSummary}</span>}
+              </div>
+            </div>
+            <div className="kpi-box">
+              <span className="kpi-label">60s swing</span>
+              <strong className="kpi-val mono">{formatGoldShort(clip.goldSwingBreaking)}</strong>
+            </div>
           </div>
-          <div className="kpi-box">
-            <span className="kpi-label">60s gold swing</span>
-            <strong className="kpi-val mono">{formatGoldShort(clip.goldSwingBreaking)}</strong>
-          </div>
-        </div>
+        </section>
 
-        <section className="telemetry-module">
-          <h3>Why it broke</h3>
-          {pitSetup ? (
-            <p>
-              <strong>{formatClock(clip.inflectionSec - 15)} · {pitSetup.focusPit} −15s from ref</strong>{' '}
-              <span className="blue">● {clip.blueTeam.name} {clip.geoMeta.blueSetupCount}</span> vs{' '}
-              <span className="red">◆ {clip.redTeam.name} {clip.geoMeta.redSetupCount}</span>
-            </p>
-          ) : (
-            <p className="muted small">No −15s pit setup counts for this clip.</p>
-          )}
-          {clip.eventSummary && <p>{clip.eventSummary}</p>}
+        <section className="brief-card telemetry-module">
+          <div className="card-head-row">
+            <h3>Why it broke</h3>
+            {currentBreak && (
+              <span className="mono card-head-meta">
+                {currentBreak.count}/{totalBreaks || '—'}
+                {lowCurrentSample ? ' · low n' : ''}
+                {currentBreak.liftPp != null ? ` · ${formatLiftPp(currentBreak.liftPp)}` : ''}
+              </span>
+            )}
+          </div>
+
+          <div className="evidence-tiles">
+            <div className="evidence-tile">
+              <span className="tile-label mono">
+                {pitSetup ? `${pitSetup.focusPit} −15s (${formatClock(clip.inflectionSec - 15)})` : 'PIT SETUP −15s'}
+              </span>
+              {pitSetup ? (
+                <>
+                  <strong className="tile-value mono">
+                    <span className="blue">● {clip.geoMeta.blueSetupCount}</span>
+                    <span className="tile-vs">vs</span>
+                    <span className="red">◆ {clip.geoMeta.redSetupCount}</span>
+                  </strong>
+                  <span className="tile-sub">{clip.blueTeam.name} vs {clip.redTeam.name}</span>
+                </>
+              ) : (
+                <span className="tile-sub">No −15s pit setup counts</span>
+              )}
+            </div>
+
+            <div className="evidence-tile">
+              <span className="tile-label mono">Outnumbered at −15s</span>
+              {breakingProfile?.outnumberedBreakPct != null ? (
+                <>
+                  <strong className="tile-value mono">
+                    {breakingProfile.outnumberedBreakPct.toFixed(1)}%
+                  </strong>
+                  <span className="tile-sub">
+                    {breakingProfile.leagueOutnumberedBreakPct != null
+                      ? `vs ${breakingProfile.leagueOutnumberedBreakPct.toFixed(1)}% avg`
+                      : 'pit breaks'}
+                    {' · '}{sampleNote(pitSample)}
+                  </span>
+                </>
+              ) : (
+                <span className="tile-sub">No pit sample</span>
+              )}
+            </div>
+          </div>
+
           {currentBreak ? (
             <div className="metric-bar-comparison" aria-label="Team break share compared with league baseline">
-              <div className="metric-bar-heading">
-                <span>
-                  {currentBreak.short} · share of breaks · {currentBreak.count}/{totalBreaks || '—'}
-                  {lowCurrentSample ? ' · low sample' : ''}
-                </span>
-                {currentBreak.liftPp != null && <strong>{formatLiftPp(currentBreak.liftPp)}</strong>}
-              </div>
               <ShareBar label="Team" value={currentBreak.sharePct} />
               {currentBreak.leagueSharePct != null && <ShareBar label="League" value={currentBreak.leagueSharePct} />}
             </div>
           ) : (
             <p className="muted small">No team profile row for this break type.</p>
           )}
-          {breakingProfile?.outnumberedBreakPct != null && (
-            <p className="small">
-              Outnumbered at −15s in {breakingProfile.outnumberedBreakPct.toFixed(1)}% of pit breaks
-              {breakingProfile.leagueOutnumberedBreakPct != null
-                ? ` vs league ${breakingProfile.leagueOutnumberedBreakPct.toFixed(1)}%`
-                : ''}
-              {' · '}{sampleNote(pitSample)}
-            </p>
-          )}
-          <p className="muted small">Historical shares, not a prediction.</p>
+          <p className="card-footnote">Historical shares, not a prediction.</p>
         </section>
 
-        <section className="counter-module">
-          <h3>{selfScout ? 'How opponents can punish us' : 'Counter-Macro Draft Lever'}</h3>
-          <strong className="archetype-title">{clip.counterArchetype}</strong>
-          <p>{clip.draftAction}</p>
-          <h4>{selfScout ? 'Likely bans against us' : 'Priority target bans'}</h4>
-          <p className="muted small">{BAN_BASIS}</p>
-          <div className="ban-preview" aria-label={selfScout ? 'Ban risks' : 'Top target bans'}>
-            {targetBans.slice(0, 3).map((ban, index) => (
-              <div className="ban-preview-item" key={`${ban.champion}-${ban.role}`}>
-                <span className="mono">0{index + 1}</span>
-                <strong>{ban.champion}</strong>
-                <span className="role-tag mono">{ban.role}</span>
-              </div>
-            ))}
-            {targetBans.length === 0 && <span className="muted">No ban candidates remain under current locks.</span>}
+        <section className="brief-card counter-module">
+          <div className="card-head-row">
+            <h3>{selfScout ? 'How opponents can punish us' : 'Counter-Macro Draft Lever'}</h3>
           </div>
+          <strong className="archetype-title">{clip.counterArchetype}</strong>
+          <p className="counter-action">{clip.draftAction}</p>
+
+          <div className="ban-section">
+            <div className="ban-section-head">
+              <h4>{selfScout ? 'Likely bans against us' : 'Priority target bans'}</h4>
+              <span className="ban-basis-note" title={BAN_BASIS}>{BAN_BASIS}</span>
+            </div>
+            <div className="ban-preview" aria-label={selfScout ? 'Ban risks' : 'Top target bans'}>
+              {targetBans.slice(0, 3).map((ban, index) => (
+                <div className="ban-preview-item" key={`${ban.champion}-${ban.role}`}>
+                  <span className="ban-rank mono">0{index + 1}</span>
+                  <strong>{ban.champion}</strong>
+                  <span className="role-tag mono">{ban.role}</span>
+                </div>
+              ))}
+              {targetBans.length === 0 && <span className="muted">No ban candidates remain under current locks.</span>}
+            </div>
+          </div>
+
           <button type="button" className="btn-cta" onClick={onOpenFearlessPlan}>
             Open Fearless Draft →
           </button>

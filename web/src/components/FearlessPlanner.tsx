@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { formatClock, formatGoldShort } from '../data/interpolation';
+import { formatGoldShort } from '../data/interpolation';
 import type { FearlessPlanResult } from '../data/interpolation';
 import type { LinkedFilmContext } from '../lib/filmRoom';
 import { BAN_BASIS, getHomeProfile } from '../lib/draft';
@@ -76,33 +76,25 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
         <div className="linked-film-banner">
           <div className="linked-film-copy">
             <div className="linked-film-titleline">
-              <span className="eyebrow mono">LINKED FROM 60S FILM</span>
-              <button type="button" className="btn-ghost mono" onClick={onBackToLinkedClip}>
-                ← Back to 60s Tape
+              <div className="linked-film-summary">
+                <span className="eyebrow mono">LINKED FROM 60S FILM</span>
+                <span className="mono neg">{formatGoldShort(linkedFilmContext.goldSwingBreaking)}</span>
+              </div>
+              <button type="button" className="btn-ghost mono btn-compact" onClick={onBackToLinkedClip}>
+                ← 60s Tape
               </button>
             </div>
-            <strong>{linkedFilmContext.breakLabel} · G{linkedFilmContext.gameNumber} · Ref {formatClock(linkedFilmContext.inflectionSec)}</strong>
-            <span className="mono linked-film-meta">
-              {linkedFilmContext.event} · {linkedFilmContext.breakingTeamName} {formatGoldShort(linkedFilmContext.goldSwingBreaking)} in 60s
-            </span>
-            {!linkedClip && <span>{linkedFilmContext.headline}</span>}
-            {linkedClip && (
-              <span className="linked-film-condition">
-                <strong>{selfScout ? 'Threat to us' : 'Win condition to test'}:</strong>{' '}
-                {linkedClip.counterArchetype} · {linkedClip.draftAction}
-                <span className="muted small">
-                  {' '}One-scene hypothesis, not a prediction.
-                </span>
-              </span>
-            )}
+            <div className="linked-film-condition">
+              <strong>{linkedFilmContext.breakLabel} · G{linkedFilmContext.gameNumber}:</strong>{' '}
+              {linkedClip ? `${linkedClip.counterArchetype} — ${linkedClip.draftAction}` : linkedFilmContext.headline}
+            </div>
           </div>
         </div>
       )}
-      <section className="panel-card planner-header-card">
+
+      <section className="brief-card planner-header-card">
         <div className="planner-top-row">
-          <div>
-            <h2 className="planner-title">{selfScout ? 'Self-scout · ' : 'Counter '}{opponent.name}</h2>
-          </div>
+          <h2 className="planner-title">{selfScout ? 'Self-scout · ' : 'Counter '}{opponent.name}</h2>
 
           <div className="series-length-group" role="group" aria-label="Series length">
             {([3, 5] as const).map((length) => (
@@ -120,7 +112,6 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
           </div>
 
           <div className="series-sim-group">
-            <span className="muted">Series game</span>
             {games.map((g) => (
               <button
                 key={g}
@@ -134,24 +125,48 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
             ))}
             <button
               type="button"
-              className="btn-ghost mono"
+              className="btn-ghost mono btn-reset"
               onClick={() => {
                 onSeriesGameChange(1);
                 onLockedChampionsChange([]);
                 onSimulateChange(false);
               }}
             >
-              Reset series
+              Reset
             </button>
           </div>
-          <label className="simulation-toggle">
-            <input type="checkbox" checked={simulateLocks} onChange={(event) => onSimulateChange(event.target.checked)} />
-            Simulate up to 4 popular picks per prior game
-          </label>
+
+          <div className="planner-status-row">
+            <span className="planner-lock-count">
+              {plan.lockedCount} locked · {manualCount} manual{simulateLocks ? ` · ${simulatedCount} simulated` : ''}
+            </span>
+            <label className="simulation-toggle" title="Preview up to 4 popular picks burned per prior game">
+              <input type="checkbox" checked={simulateLocks} onChange={(event) => onSimulateChange(event.target.checked)} />
+              <span>Simulate prior picks</span>
+            </label>
+          </div>
+
           {simulateLocks && (
-            <p className="small">
-              Simulated only: {simulatedChampions.join(', ') || 'None'} · preview of likely burns, not real picks
+            <p className="card-footnote">
+              Simulated only: {simulatedChampions.join(', ') || 'None'} · preview, not real picks
             </p>
+          )}
+
+          {lockedChampions.length > 0 && (
+            <div className="locked-strip">
+              {lockedChampions.map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  className="locked-chip mono"
+                  aria-label={`Unlock ${ch}`}
+                  onClick={() => toggleChampionLock(ch)}
+                  title="Click to unlock"
+                >
+                  ✕ {ch}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       </section>
@@ -198,36 +213,15 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
         </details>
 
         <section className="draft-priorities">
-          <div className="planner-subhead">
-            <h3>
-              {plan.lockedCount} locked · {manualCount} manual{simulateLocks ? ` · ${simulatedCount} simulated` : ''}
-            </h3>
-            <p className="muted small">
-              Select a prior pick to lock it for the rest of this Bo{seriesLength}. Bans apply only to the current game.
-            </p>
-          </div>
-
-          {lockedChampions.length > 0 && (
-            <div className="locked-strip">
-              {lockedChampions.map((ch) => (
-                <button
-                  key={ch}
-                  type="button"
-                  className="locked-chip mono"
-                  aria-label={`Unlock ${ch}`}
-                  onClick={() => toggleChampionLock(ch)}
-                  title="Click to unlock"
-                >
-                  ✕ {ch}
-                </button>
-              ))}
+          <div className="brief-card draft-block">
+            <div className="card-head-row">
+              <h4 className="sub-heading">{selfScout ? 'Likely bans against us' : `Priority Target Bans vs ${opponent.name}`}</h4>
+              <span className="card-footnote" title={`${BAN_BASIS} Score: 2.2 × picks + 1.4 × bans against + 4 for WR ≥ 55%.`}>
+                Click to lock for Bo{seriesLength}
+              </span>
             </div>
-          )}
-
-          <div className="draft-block">
-            <h4 className="sub-heading">{selfScout ? 'Likely bans against us' : `Priority Target Bans vs ${opponent.name}`}</h4>
-            <p className="muted small">{BAN_BASIS} Score: 2.2 × picks + 1.4 × bans against + 4 for a win rate ≥ 55%.</p>
-            {!plan.targetBans.length && <p>No ban candidates remain under current locks.</p>}
+            <p className="ban-basis-note">{BAN_BASIS}</p>
+            {!plan.targetBans.length && <p className="muted small">No ban candidates remain under current locks.</p>}
             <div className="ban-grid">
               {plan.targetBans.map((c) => (
                 <button
@@ -243,14 +237,14 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                     <strong>{c.champion}</strong>
                   </div>
                   <div className="ban-meta mono">
-                    {c.picks}g · {c.winRatePct}% WR · {c.bansAgainst} bans
+                    {c.picks}g · {c.winRatePct}% WR · {c.bansAgainst}b
                   </div>
                 </button>
               ))}
             </div>
           </div>
 
-          {c9Profile ? <div className="draft-block">
+          {c9Profile ? <div className="brief-card draft-block">
             <h4 className="sub-heading">
               {c9Profile.name} Proven Pool Remaining (By Role)
             </h4>
