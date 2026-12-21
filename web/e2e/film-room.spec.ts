@@ -229,3 +229,17 @@ test('offers touch inspection and deliberate playback with reduced motion', asyn
   expect(issues).toEqual([]);
   await page.close();
 });
+
+test('auto-opens Fearless Draft with live 2D jump links when selecting a profile-only team', async ({ page }) => {
+  const issues = collectBrowserIssues(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFilmRoom(page);
+  await page.locator('.team-select').selectOption({ label: 'LYON' });
+  await expect(page.getByRole('heading', { name: 'Counter LYON' })).toBeVisible();
+  await expect(page.locator('.demo-cap-card')).toBeVisible();
+  await page.screenshot({ path: `${screenshotDirectory}/profile-only-1440x900.png` });
+  await page.locator('.demo-jump-btn').filter({ hasText: 'FlyQuest' }).click();
+  await expect(page.locator('.rift-svg')).toBeVisible();
+  await expect(page.getByRole('button', { name: '01 Break Brief' })).toHaveAttribute('aria-pressed', 'true');
+  expect(issues).toEqual([]);
+});

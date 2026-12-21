@@ -6,7 +6,7 @@ import { defineConfig, type Plugin } from 'vite';
 /**
  * In local development, automatically serves ../.local-data/taperoom-full.json
  * (gitignored, never included in production static builds) at /api/full-pack.json
- * so judges running locally inspect all 1,697 games seamlessly.
+ * so judges running locally inspect all 1,682 valid games seamlessly.
  */
 function localFullPackPlugin(): Plugin {
   return {

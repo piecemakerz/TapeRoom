@@ -484,7 +484,51 @@ summary { cursor: pointer; }
 .reel-title { font-size: .8rem; font-weight: 650; }
 .reel-meta { font-weight: 400; font-size: .72rem; color: var(--subtle); }
 .reel-item .flip { background: none; color: var(--red-side); }
-.stage-empty-state, .book-empty-state { display: grid; align-content: center; gap: 10px; padding: 28px; }
+.stage-empty-state, .book-empty-state {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 28px;
+}
+.demo-cap-card {
+  width: min(560px, 100%);
+  padding: 24px 26px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #111f33 0%, var(--paper) 100%);
+  border: 1px solid var(--rule-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.5);
+  display: grid;
+  gap: 12px;
+}
+.demo-cap-card .eyebrow { color: var(--link); }
+.demo-cap-card h2 { font-size: 1.5rem; color: #ffffff; }
+.demo-cap-stats { font-size: .84rem; color: var(--amber); font-weight: 700; }
+.demo-cap-card p { font-size: .875rem; line-height: 1.52; }
+.demo-cap-card code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--link);
+  font-size: .8rem;
+}
+.demo-jump-section { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.demo-jump-list { display: grid; gap: 8px; }
+.demo-jump-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: var(--canvas);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  text-align: left;
+}
+.demo-jump-btn:hover { background: var(--wash); border-color: var(--link); }
+.demo-jump-name { font-weight: 750; color: #ffffff; font-size: .88rem; }
+.demo-jump-meta { font-size: .76rem; color: var(--rose-soft); }
+.book-empty-state { max-width: 28rem; margin: auto; justify-items: start; }
 
 /* Coaching Workspace (Right Column — Airy 3-Card Hierarchy) */
 .book-pane {

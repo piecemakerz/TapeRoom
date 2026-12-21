@@ -112,6 +112,22 @@ export const App: React.FC = () => {
     const teamIds = new Set(pack.clips.flatMap((clip) => [clip.blueTeam.id, clip.redTeam.id]));
     return pack.teams.filter((team) => teamIds.has(team.teamId));
   }, [pack]);
+  const clipCountByTeam = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const clip of pack?.clips ?? []) {
+      counts.set(clip.breakingTeamId, (counts.get(clip.breakingTeamId) ?? 0) + 1);
+    }
+    return counts;
+  }, [pack]);
+  const teamsWithClips = useMemo(
+    () => (pack?.teams ?? []).filter((team) => (clipCountByTeam.get(team.teamId) ?? 0) > 0),
+    [pack, clipCountByTeam],
+  );
+  const profileOnlyTeams = useMemo(
+    () => (pack?.teams ?? []).filter((team) => (clipCountByTeam.get(team.teamId) ?? 0) === 0),
+    [pack, clipCountByTeam],
+  );
+  const hasActiveFilters = teamFilter !== 'ALL' || leadFlipsOnly || breakTypeFilter !== 'ALL';
   const breakOptions = useMemo(() => {
     const labels = new Map(pack?.clips.map((clip) => [clip.breakType, clip.breakLabel]));
     return [...labels].sort((a, b) => a[1].localeCompare(b[1]));
@@ -266,6 +282,28 @@ export const App: React.FC = () => {
 
   const handleSelectOpponent = (teamId: string) => {
     const nextClip = selectFocusClip(filteredClips, teamId, selectedClipId);
+    const hasUnfilteredClip = (clipCountByTeam.get(teamId) ?? 0) > 0;
+    if (shouldResetChampionLocks(plannerTeamId, teamId)) {
+      setLockedChampions([]);
+      setSeriesGame(1);
+      setSimulateLocks(false);
+    }
+    setPlannerTeamId(teamId);
+    setSelectedClipId(nextClip?.clipId ?? '');
+    setCurrentTime(nextClip?.startSec ?? 0);
+    setIsPlaying(Boolean(nextClip) && allowAutoplay());
+    setView(nextClip || hasUnfilteredClip ? 'brief' : 'planner');
+  };
+
+  const resetAllFilters = () => {
+    setTeamFilter('ALL');
+    setLeadFlipsOnly(false);
+    setBreakTypeFilter('ALL');
+  };
+
+  const handleQuickJumpTeam = (teamId: string) => {
+    resetAllFilters();
+    const nextClip = selectFocusClip(pack.clips, teamId, '');
     if (shouldResetChampionLocks(plannerTeamId, teamId)) {
       setLockedChampions([]);
       setSeriesGame(1);
@@ -294,9 +332,24 @@ export const App: React.FC = () => {
             onChange={(event) => handleSelectOpponent(event.target.value)}
             aria-label="Team to scout"
           >
-            {pack.teams.map((team) => (
-              <option key={team.teamId} value={team.teamId}>{team.name}</option>
-            ))}
+            {teamsWithClips.length > 0 && profileOnlyTeams.length > 0 ? (
+              <>
+                <optgroup label={`With 2D Film Clips (${teamsWithClips.length} teams · ${pack.clips.length} cuts)`}>
+                  {teamsWithClips.map((team) => (
+                    <option key={team.teamId} value={team.teamId}>{team.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label={`Season Profile & Fearless Draft Only (${profileOnlyTeams.length} teams)`}>
+                  {profileOnlyTeams.map((team) => (
+                    <option key={team.teamId} value={team.teamId}>{team.name}</option>
+                  ))}
+                </optgroup>
+              </>
+            ) : (
+              pack.teams.map((team) => (
+                <option key={team.teamId} value={team.teamId}>{team.name}</option>
+              ))
+            )}
           </select>
         </label>
 
@@ -383,8 +436,57 @@ export const App: React.FC = () => {
             </section>
           ) : (
             <div className="stage-empty-state">
-              <strong>No matching break tape for {focusProfile?.name ?? 'this opponent'}.</strong>
-              <span>Adjust the match, Lead Flip, or break-type filters to restore a cut.</span>
+              {hasActiveFilters && (clipCountByTeam.get(plannerTeamId) ?? 0) > 0 ? (
+                <div className="demo-cap-card">
+                  <span className="eyebrow mono">FILTERS ACTIVE</span>
+                  <h2>No matching 2D cut for {focusProfile?.name ?? 'this team'} under current filters.</h2>
+                  <p className="muted">Reset the active match, Lead Flip, or break-type filters to restore this team&apos;s 60-second replay.</p>
+                  <button type="button" className="btn-primary" onClick={resetAllFilters}>
+                    Reset filters
+                  </button>
+                </div>
+              ) : (
+                <div className="demo-cap-card">
+                  <span className="eyebrow mono">SEASON PROFILE ACTIVE · FEARLESS DRAFT READY</span>
+                  <h2>{focusProfile?.name ?? 'Selected team'}</h2>
+                  <p className="demo-cap-stats mono">
+                    {focusProfile
+                      ? `${focusProfile.games} games · ${focusProfile.winRatePct}% WR · ${focusProfile.totalBreaksAgainst} macro breaks analyzed`
+                      : 'Aggregated season profile loaded on the right.'}
+                  </p>
+                  <p className="muted">
+                    Full aggregated telemetry, Priority Target Bans, and Cloud9 Fearless role pools are active on the right.
+                    Hosted 2D replays are capped at {pack.clips.length} curated 2026 LCS Playoff cuts under GRID Hackathon License §4(b)
+                    — run <code className="mono">npm run pipeline</code> locally for all {pack.summary.validGames.toLocaleString()} games.
+                  </p>
+                  {teamsWithClips.length > 0 && (
+                    <div className="demo-jump-section">
+                      <span className="eyebrow mono">JUMP TO LIVE 2D FILM CUTS</span>
+                      <div className="demo-jump-list">
+                        {teamsWithClips.map((team) => {
+                          const sampleClip = pack.clips.find((c) => c.breakingTeamId === team.teamId);
+                          const count = clipCountByTeam.get(team.teamId) ?? 0;
+                          return (
+                            <button
+                              key={team.teamId}
+                              type="button"
+                              className="demo-jump-btn"
+                              onClick={() => handleQuickJumpTeam(team.teamId)}
+                            >
+                              <span className="demo-jump-name">▶ {team.name}</span>
+                              <span className="demo-jump-meta mono">
+                                {count === 1 && sampleClip
+                                  ? `${sampleClip.breakLabel} · ${formatGoldShort(sampleClip.goldSwingBreaking)}`
+                                  : `${count} cuts · 2D turning points`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -418,18 +520,18 @@ export const App: React.FC = () => {
               </div>
             ) : (
               <div className="empty-reel-state">
-                <span>No cuts match these filters.</span>
-                <button
-                  type="button"
-                  className="btn-ghost mono"
-                  onClick={() => {
-                    setTeamFilter('ALL');
-                    setLeadFlipsOnly(false);
-                    setBreakTypeFilter('ALL');
-                  }}
-                >
-                  Reset filters
-                </button>
+                {hasActiveFilters ? (
+                  <>
+                    <span>No cuts match these filters.</span>
+                    <button type="button" className="btn-ghost mono" onClick={resetAllFilters}>
+                      Reset filters
+                    </button>
+                  </>
+                ) : (
+                  <span className="muted small">
+                    Hosted §4(b) demo: 0 cuts for {focusProfile?.name ?? 'this team'} — season profile &amp; Fearless Draft active.
+                  </span>
+                )}
               </div>
             )}
           </section>
@@ -475,9 +577,14 @@ export const App: React.FC = () => {
                 />
               ) : (
                 <div className="book-empty-state">
-                  <span className="eyebrow mono">NO ACTIVE CUT</span>
-                  <h2>Choose a turning point to call the break.</h2>
-                  <p>The coaching brief stays tied to the selected team and matching tape.</p>
+                  <span className="eyebrow mono">HOSTED PROFILE VIEW</span>
+                  <h2>No 2D clip attached for {focusProfile?.name ?? 'this team'}.</h2>
+                  <p className="muted">
+                    Full season break patterns, target bans, and Cloud9 role pools are ready in Fearless Draft.
+                  </p>
+                  <button type="button" className="btn-cta" onClick={() => switchBook('planner')}>
+                    Open Fearless Draft →
+                  </button>
                 </div>
               )
             ) : coachBriefData ? (

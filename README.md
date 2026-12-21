@@ -42,7 +42,7 @@ Most LoL scouting and draft tools stop at static pre-14-minute heatmaps, win-rat
 | Deterministic role inference (`16,820` player slots) | **99.8%** first-scuttle jungler · **100.0%** support lowest-CS · **97.3%** canonical consistency |
 | External match cross-check (`X04-1`, all 5 hosted 2026 LCS Playoff clips) | **5/5** match public LCS records (`gol.gg`, `Liquipedia`, `escorenews`) on date, winner, duration (±3s), and all 10 champions/roles |
 | Time-split LCS Split 3 Playoff backtest (`n = 30` breaks — honest reporting) | Team Top-2 **76.7%** ties global Top-2 **76.7%**; lift Top-1 **13.3%** vs **25.1%** expected (`-11.8pp`) — displayed as descriptive profiling, never oversold as a predictive oracle |
-| Automated verification (`npm run verify` + `npm run test:e2e`) | **0** GRID leaks · **5/5** Python · **42/42** Vitest · **4/4** Playwright Chromium E2E across **7 viewports** (`1920×1080` down to `360×800`), `0` overflow, `0` console/network errors |
+| Automated verification (`npm run verify` + `npm run test:e2e`) | **0** GRID leaks · **5/5** Python · **42/42** Vitest · **5/5** Playwright Chromium E2E across **7 viewports** (`1920×1080` down to `360×800`), `0` overflow, `0` console/network errors |
 | Hosted demo §4(b) compliance (`npm run check:data`) | **0** GRID raw/derived files committed · hosted pack capped at **5** curated `<=75s` excerpts (`196 KB`, `<0.01%` of corpus) |
 
 ---
@@ -66,7 +66,7 @@ npm run dev             # http://127.0.0.1:5179
 
 # 5. Full verification & 7-viewport Chromium E2E
 npm run verify          # check:data + Python (5) + tsc + Vitest (42) + Vite build
-npm run test:e2e        # Playwright Chromium production-preview suite (4 tests / 7 viewports)
+npm run test:e2e        # Playwright Chromium production-preview suite (5 tests / 7 viewports)
 ```
 
 ---

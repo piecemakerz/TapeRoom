@@ -62,7 +62,7 @@ TapeRoom turns raw GRID LoL series files into a tight, zero-input 2-step coachin
 
 - **31-second full-corpus Python 3.14 streaming** across 745 official GRID series with zero third-party Python packages.
 - **100% cross-checked 2026 LCS Playoffs accuracy:** All 5 hosted clips match public 2026 LCS records (`gol.gg`, `Liquipedia`, `escorenews`) on date, winner, game duration (±3s), and all 10 players/champions.
-- **Verified multi-viewport craft:** `5/5` Python tests, `42/42` Vitest tests, and `4/4` Playwright Chromium E2E tests passing across `1920×1080`, `1440×900`, `1366×768`, `1280×800`, `768×1024`, `390×844`, and `360×800` with `0` horizontal overflow, `0` console/network errors, and `0` playback layout shift.
+- **Verified multi-viewport craft:** `5/5` Python tests, `42/42` Vitest tests, and `5/5` Playwright Chromium E2E tests passing across `1920×1080`, `1440×900`, `1366×768`, `1280×800`, `768×1024`, `390×844`, and `360×800` with `0` horizontal overflow, `0` console/network errors, and `0` playback layout shift.
 
 ---
 

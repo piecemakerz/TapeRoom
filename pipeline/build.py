@@ -5,7 +5,7 @@ Worker processes parse each .jsonl.zst series, infer per-game roles, detect 14:0
 cutting cross-process memory & serialization by >95% across all 745 LoL series.
 
 Usage:
-    python -m pipeline.build                  # Full 745-series / 1,697-game build
+    python -m pipeline.build                  # Full 745-series / 1,682-valid-game build
     python -m pipeline.build --lcs-only       # Fast LCS 2026-only build
 """
 

@@ -1,8 +1,19 @@
 # TapeRoom — AI-Powered Workflow Story
 
-> Living engineering log for the **Best AI-Powered Workflow Story** bonus prize (\$1,000) in the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026**.
+> Living engineering log for the **Best AI-Powered Workflow Story** bonus prize ($1,000) in the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026**.
 >
-> **Attribution Policy:** We record which tool actually performed each stage rather than blending tools together. Phase 1 initial scaffolding ran outside JetBrains while configuring the IDE environment; Phase 2–3 core feature engineering, data-signal differentiation, debugging, and verification are executed directly in **JetBrains PyCharm 2026.3 + JetBrains Air / Junie**.
+> **Attribution Policy:** We record which tool actually performed each stage rather than blending tools together. Phase 1 initial scaffolding ran outside JetBrains while configuring the IDE environment; Phase 2–3 core feature engineering, data-signal differentiation, UI re-architecture, debugging, and Playwright E2E scaffolding ran directly in **JetBrains PyCharm 2026.3 + JetBrains Air / Junie** (consuming 93% of our monthly AI Ultimate quota); final submission verification and pre-deploy polish ran in Antigravity to preserve the remaining 7% JetBrains quota.
+
+## Executive Multi-Model Workflow Summary
+
+| Stage | Environment & Model | Engineering Problem Solved | Verified Evidence |
+| --- | --- | --- | --- |
+| **Setup** | **PyCharm 2026.3** (Native IDE) | License §4(c) privacy opt-out, `.aiignore` GRID guard, 3 shared `.idea/runConfigurations/` | `npm run check:data`: **0 GRID leaks** |
+| **Phase 1** | Antigravity (Gemini) | Zero-dep Python 3.14 streaming across **745 GRID series**, Windows 2.5GB IPC fix, corrupted epoch clock guard | **30.98s** full run · `99.8%` jungler · `100%` support · `5/5` Python tests |
+| **Episode 1** | **PyCharm Air + Junie (`Claude Opus 5.5`)** | League-relative break lift (`liftPp`), `-15s` pit setup deltas, honest time-split Playoff backtest (`n=30`) | `76.7%` vs `76.7%` baseline, lift edge `-11.8pp` (reported honestly) · [Ep 1 screenshot](assets/workflow-ep1-air-junie-opus.jpg) |
+| **Episodes 2–6** | **PyCharm Air + Junie (`GPT-6.3 Astra`)** | Interactive 2D Rift (`TacticalTerrain.tsx`), `replayVisuals.ts`, zero-line split gold flips, clean-slate CSS rewrite, `Bo3/Bo5` Fearless studio | Vitest `7 → 36` tests · [Ep 2](assets/workflow-ep2-air-junie-astra.png) · [Ep 3](assets/workflow-ep3-air-junie-astra.png) · [Ep 5](assets/workflow-ep5-air-junie-astra.png) |
+| **Episodes 7–8** | **PyCharm Air + Junie (`GPT-6.3 Astra`)** | Isolated **Playwright Chromium E2E** across 7 viewports; eliminated double-signed gold (`RED −+2.9kG`), 1366px map squeeze, mobile clipping | Vitest **`42/42`** · Playwright **`4/4`** across `1920×1080` → `360×800` |
+| **Episode 9** | Antigravity (Quota-Preserving Polish) | Cross-checked **5/5** hosted LCS clips against public records (`X04-1`), decluttered studio into airy 3-card layout (`D08`), fixed profile-only team auto-routing & submission assets | `5/5` Python · `42/42` Vitest · **`5/5` E2E** · `0` leaks |
 
 ---
 
@@ -115,6 +126,16 @@ Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Juni
 - **Limit:** Those last changes and new assertions have not been rerun in the Junie session.
 - **Final post-edit verification (2026-12-21, completed in Antigravity to preserve remaining 7% JetBrains AI Ultimate quota):** Ran `$env:PYTHONDONTWRITEBYTECODE='1'; npm run verify` (`0` GRID leaks, Python `5/5`, Vitest `42/42`, TypeScript `0` errors, production build passing) and `npm run test:e2e` (`4/4` Chromium tests passing across all 7 viewports `1920×1080`, `1440×900`, `1366×768`, `1280×800`, `768×1024`, `390×844`, `360×800` with `0` horizontal overflow, `fieldSize >= 350px`, visible `Play 60s Break` + `End` buttons on mobile, synchronized lead-flip/keyboard isolation, `@media print` brief assertions, and opponent-change manual-lock reset on the active planner tab). Ran matched `after-run` and `pit-after` probes (0 console/page/network errors, 0 layout jitter across playback frames) and visually reviewed archived `.runtime/after/`, `.runtime/after-run/`, and `.runtime/pit-after/` PNGs against baseline `.runtime/before/` captures. Caught and fixed one minor copy duplication in `App.tsx` where `"Match data provided by GRID."` repeated at the start of the print/export `Data Notice`, then re-ran full `verify` + `test:e2e`. Remaining honest limits: demo pack has no real non-flip clip (covered by synthetic unit tests only), `@media print` was verified via Chromium print CSS emulation rather than a physical printer/PDF spooler, and independent human testing (`X03`) remains uncollected per D06.
 
-### Planned follow-ups
+### Episode 9 — Solo Objective Cross-Checks, UI Decluttering & Hosted-Demo Polish (`web/`, `docs/`, 2026-12-21)
 
-- **X04 LCS 2026 VOD Cross-Check & PyCharm Run Configuration Evidence:** Cross-check 3 flagship Cloud9 Kia 60-second clips against official LCS 2026 VOD timestamps and record reproducible runs of the committed `.idea/runConfigurations/` inside PyCharm 2026.3 before D-5 visual asset capture.
+- **Tool attribution:** Executed in Antigravity (preserving the remaining 7% JetBrains AI Ultimate monthly quota) after Episodes 1–8 completed inside PyCharm 2026.3 + JetBrains Air / Junie.
+- **Objective external cross-check (`X04-1` PASS):** Cross-checked all 5 hosted 2026 LCS Playoff clips in `web/public/demo-pack.json` against public match databases (`gol.gg`, `Liquipedia`, `escorenews`, `strafe`, LCS YouTube). All 5 clips matched on match date, winner, duration (±3s), and all 10 champions/roles (`docs/learning/EXPERIMENTS.md`).
+- **UI/UX readability simplification (`D08`):** Reviewing the recorded 8-second README GIF showed overly dense chrome (9 stacked bars on the left, permanently expanded filter selects, 17-block flat right brief). Collapsed desktop filters into a unified `Filters` toggle popover, removed the redundant `stage-heading` and duplicate scrubber gold text (retaining `aria-label`), rebuilt `01 Break Brief` into 3 elevated floating cards (Verdict Hero, 2-tile Evidence Snapshot + bars, Counter-Macro Draft Lever + boxed target-ban chips), and compacted the `02 Fearless Draft` header so Cloud9's remaining role pool renders above the fold.
+- **Hosted-demo profile-only team fix:** Auditing the 12-team dropdown in `demo-pack.json` revealed that 9 profile-only teams (capped at 5 hosted clips under GRID §4(b)) previously opened empty dark error states. Grouped the Opponent selector into `With 2D Film Clips` vs `Season Profile & Fearless Draft Only`, auto-switched profile-only selections straight into `02 Fearless Draft`, and added an interactive §4(b) coverage card with 1-click jumps to live 2D clips.
+- **Verification:** `npm run verify` (`0` GRID leaks, Python `5/5`, TypeScript `0` errors, Vitest `42/42`, Vite build) and `npm run test:e2e` (`5/5` Chromium E2E tests across all 7 viewports `1920×1080` → `360×800` + profile-only auto-routing check) passed with `0` console/network errors and `0` horizontal overflow. Refreshed `taperoom-demo-8s.gif`, V2 cover/thumbnail, and all 4 Devpost gallery slides from the latest production build.
+
+### Remaining Pre-Submission Checklist
+
+- **X04-4 Live Incognito Check:** Push public GitHub repo, deploy GitHub Pages via `.github/workflows/deploy-pages.yml`, and verify zero-login access across 3 clicks.
+- **X04-3 Demo Video & Silent 30s Screening:** Record `< 3:00` walkthrough following `docs/DEMO_VIDEO_SCRIPT.md` with English captions and verify mute-first-30s clarity.
+- **Optional IDE Capture (Zero AI Quota):** Capture one screenshot of running the committed `.idea/runConfigurations/` (`Verify & Data Leak Guard`) inside PyCharm 2026.3.
