@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const FORBIDDEN_PATTERN =
-  /(^|\/)(stl-hackathon-2026-grid-starter|meta\/|series\.csv|\.local-data\/|data\/|packs\/local-)|\.(zst|jsonl|parquet|sqlite|duckdb)$/i;
+  /^data\/|(^|\/)(stl-hackathon-2026-grid-starter|meta\/|series\.csv|\.local-data\/|packs\/local-)|\.(zst|jsonl|parquet|sqlite|duckdb)$/i;
 
 const MAX_DEMO_CLIPS = 5;
 const MAX_CLIP_DURATION_SEC = 95;

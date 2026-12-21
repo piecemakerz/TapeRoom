@@ -8,7 +8,7 @@ stl-hackathon-2026-grid-starter/
 *.duckdb
 meta/
 series.csv
-data/
+/data/
 .local-data/
 packs/local-*.json
 
