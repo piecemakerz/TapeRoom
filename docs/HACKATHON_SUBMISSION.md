@@ -9,6 +9,8 @@
 ## Project Name & Tagline
 
 - **Project Name:** `TapeRoom`
+- **Live Demo URL (Zero-Install):** `https://piecemakerz.github.io/TapeRoom/`
+- **Public GitHub Repo:** `https://github.com/piecemakerz/TapeRoom`
 - **Elevator Pitch (<= 200 chars, front-loaded for Devpost 2-line gallery card):**
   `Turn 40h of LoL VODs into 60s 2D turning-point replays & Fearless Draft bans — built on 745 official GRID pro series with PyCharm + JetBrains Air.`
 

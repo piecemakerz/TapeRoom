@@ -2,6 +2,8 @@
 
 **Turn 40h of LoL VODs into 60-second interactive 2D turning-point replays & Fearless Draft bans — built on 745 official GRID pro series.**
 
+> **Live Zero-Install Demo:** https://piecemakerz.github.io/TapeRoom/ · **Repository:** https://github.com/piecemakerz/TapeRoom
+
 Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026** (**Category 2: League of Legends Macro Scouting & Draft Management** + **Best AI-Powered Workflow Story** bonus prize).
 
 ![TapeRoom 8-second 2D Tactical Replay and Fearless Draft Preview](docs/assets/taperoom-demo-8s.gif)
