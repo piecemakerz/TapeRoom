@@ -1,7 +1,7 @@
 import type { FearlessPlanResult } from '../data/interpolation';
 import { formatClock, formatGoldShort } from '../data/interpolation';
 import { formatLiftPp, pickTopLiftBreak, summarizePitSetup } from './breakLift';
-import { BAN_BASIS } from './draft';
+import { formatBanBasis } from './draft';
 import type { Role, TeamProfile, TurningPointClip } from '../types';
 
 export interface CoachBriefSection {
@@ -84,11 +84,25 @@ export function createCoachBrief(input: {
   const setupLine = pitSetup && clip
     ? `${formatClock(clip.inflectionSec - 15)} (-15s before the analysis reference) ${pitSetup.focusPit} setup: ${clip.breakingTeamName} ${pitSetup.teamCount} vs ${clip.gainingTeamName ?? 'Opponent'} ${pitSetup.oppCount} · ${pitSetup.delta > 0 ? `+${pitSetup.delta}` : pitSetup.delta} player(s) for the breaking team (map order: Blue ${clip.blueTeam?.name ?? 'Blue'} ${clip.geoMeta.blueSetupCount} v Red ${clip.redTeam?.name ?? 'Red'} ${clip.geoMeta.redSetupCount}).`
     : 'No -15s pit setup counts available for the matched clip.';
+  const banBasis = formatBanBasis(plan.activeBreakShort, plan.hasBreakEvidence);
   const banLine = plan.targetBans.length
     ? plan.targetBans
-        .map((champion) => `${champion.champion} (${champion.role}; ${champion.picks} picks, ${champion.winRatePct}% WR)`)
+        .map((champion) =>
+          `${champion.champion} (${champion.role}; ${champion.picks} picks, ${champion.winRatePct}% WR${champion.breakTag ? `; ${champion.breakTag}` : ''})`,
+        )
         .join(', ')
     : 'No ban candidates available after the current locks.';
+  const pinchSummary = opponent.rosterPools.length > 0 && plan.opponentPicksByRole
+    ? plan.pinchRoles.length > 0
+      ? `${input.selfScout ? 'Our Fearless pinch risks' : `${opponent.name} Fearless pinch targets`} (≤2 winning comfort picks left): ${plan.pinchRoles
+          .map((role) => `${role} · ${plan.opponentPicksByRole[role].player} (${plan.opponentPicksByRole[role].provenRemaining})`)
+          .join(', ')}.`
+      : `${input.selfScout ? 'Our role depth' : `${opponent.name} role depth`}: all 5 roles hold ≥3 winning comfort picks (thinnest: ${[...ROLES]
+          .sort((a, b) => plan.opponentPicksByRole[a].provenRemaining - plan.opponentPicksByRole[b].provenRemaining)
+          .slice(0, 2)
+          .map((role) => `${role} ${plan.opponentPicksByRole[role].provenRemaining}`)
+          .join(', ')}).`
+    : null;
   const roleLines = ROLES.map((role) => {
     const slot = plan.c9PicksByRole[role];
     const champions = slot?.champions.map((champion) => `${champion.champion} (${champion.winRatePct}% WR)`).join(', ');
@@ -106,7 +120,8 @@ export function createCoachBrief(input: {
         `Manual · Burned champions: ${lockedChampions.length ? lockedChampions.join(', ') : 'None'}.`,
         `Simulated only: ${input.simulatedChampions?.join(', ') || 'None'}.`,
         `${input.selfScout ? 'Likely bans against us' : 'Priority target bans'}: ${banLine}`,
-        BAN_BASIS,
+        banBasis,
+        ...(pinchSummary ? [pinchSummary] : []),
         ...(input.hasHomePool === false ? ['Cloud9 role pools unavailable.'] : ['Cloud9 role pools:', ...roleLines]),
       ],
     },

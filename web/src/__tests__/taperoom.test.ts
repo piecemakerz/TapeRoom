@@ -261,6 +261,57 @@ describe('TapeRoom 2D replay interpolation & Fearless counter math', () => {
     expect(plan.lockedCount).toBe(1);
     expect(plan.deniedOpponentPicks).toBe(8);
   });
+
+  it('weights target bans with active break co-occurrence and flags pinched opponent roles', () => {
+    const opp: TeamProfile = {
+      ...makeUiProfile('opp-2', 'Rival Five'),
+      topChampions: [
+        {
+          champion: 'Orianna',
+          role: 'MID',
+          picks: 6,
+          wins: 4,
+          winRatePct: 66.7,
+          bansAgainst: 2,
+          breakContexts: { BARON_SETUP_COLLAPSE: { caused: 0, suffered: 0 } },
+        },
+        {
+          champion: 'Skarner',
+          role: 'JGL',
+          picks: 5,
+          wins: 4,
+          winRatePct: 80,
+          bansAgainst: 2,
+          breakContexts: { BARON_SETUP_COLLAPSE: { caused: 4, suffered: 1 } },
+        },
+      ],
+      rosterPools: [
+        {
+          playerId: 'p-top',
+          name: 'TopPro',
+          role: 'TOP',
+          games: 15,
+          champions: [
+            { champion: 'Rumble', picks: 5, wins: 4, winRatePct: 80 },
+            { champion: 'Gnar', picks: 4, wins: 3, winRatePct: 75 },
+            { champion: 'Sion', picks: 3, wins: 2, winRatePct: 66.7 },
+          ],
+        },
+      ],
+    };
+
+    const g1Plan = computeFearlessPlan(opp, undefined, new Set(), 'BARON_SETUP_COLLAPSE');
+    expect(g1Plan.targetBans[0].champion).toBe('Skarner');
+    expect(g1Plan.targetBans[0].breakTag).toBe('4× Baron enabler');
+    expect(g1Plan.hasBreakEvidence).toBe(true);
+    expect(g1Plan.opponentPicksByRole.TOP.provenRemaining).toBe(3);
+    expect(g1Plan.opponentPicksByRole.TOP.pinchLevel).toBe('thin');
+
+    const g2Plan = computeFearlessPlan(opp, undefined, new Set(['Rumble']), 'BARON_SETUP_COLLAPSE');
+    expect(g2Plan.opponentPicksByRole.TOP.provenRemaining).toBe(2);
+    expect(g2Plan.opponentPicksByRole.TOP.pinchLevel).toBe('pinch');
+    expect(g2Plan.pinchRoles).toContain('TOP');
+  });
 });
 
 describe('replay visual calculations', () => {
@@ -670,18 +721,34 @@ describe('opponent coach brief', () => {
     goldSwingBreaking: -3200,
     geoMeta: { focusPit: 'BARON', blueSetupCount: 0, redSetupCount: 2 },
   } as TurningPointClip;
-  const plan = {
+  const emptySlot = (player: string) => ({
+    player,
+    champions: [] as { champion: string; picks: number; winRatePct: number }[],
+    totalRemaining: 0,
+    provenRemaining: 0,
+    pinchLevel: 'pinch' as const,
+  });
+  const plan: FearlessPlanResult = {
     targetBans: [],
+    hasBreakEvidence: false,
     c9PicksByRole: {
-      TOP: { player: 'Top Player', champions: [{ champion: 'Gnar', picks: 4, winRatePct: 75 }] },
-      JGL: { player: 'Jungle Player', champions: [] },
-      MID: { player: 'Mid Player', champions: [] },
-      BOT: { player: 'Bot Player', champions: [] },
-      SUP: { player: 'Support Player', champions: [] },
+      TOP: { player: 'Top Player', champions: [{ champion: 'Gnar', picks: 4, winRatePct: 75 }], totalRemaining: 1, provenRemaining: 1, pinchLevel: 'pinch' },
+      JGL: emptySlot('Jungle Player'),
+      MID: emptySlot('Mid Player'),
+      BOT: emptySlot('Bot Player'),
+      SUP: emptySlot('Support Player'),
     },
+    opponentPicksByRole: {
+      TOP: emptySlot('Rival Top'),
+      JGL: emptySlot('Rival Jgl'),
+      MID: emptySlot('Rival Mid'),
+      BOT: emptySlot('Rival Bot'),
+      SUP: emptySlot('Rival Sup'),
+    },
+    pinchRoles: ['TOP', 'JGL', 'MID', 'BOT', 'SUP'],
     lockedCount: 1,
     deniedOpponentPicks: 4,
-  } as FearlessPlanResult;
+  };
 
   it('builds Markdown with a team-matched diagnosis, league lift, setup counts, and active G1–G5 plan', () => {
     const selectedClip = selectOpponentEvidence([clip], opponent.teamId, clip.clipId);
@@ -860,6 +927,7 @@ describe('editorial studio rendering', () => {
     expect(plannerMarkup).toContain('G5');
     expect(plannerMarkup).toContain('Priority Target Bans');
     expect(plannerMarkup).toContain('Cloud9 Kia Proven Pool Remaining');
+    expect(plannerMarkup).toContain('Opponent');
     expect(stageMarkup).toContain('ALIVE');
     expect(stageMarkup).toContain('VISION');
     expect(stageMarkup).toContain('FWD');
@@ -878,8 +946,35 @@ describe('editorial studio rendering', () => {
 
     const setupMarkup = renderStage(clip.inflectionSec - 15);
     expect(setupMarkup).toContain('class="setup-callout"');
+    expect(setupMarkup).toContain('class="pit-setup-radius"');
+    expect(setupMarkup).toContain('4.2k SETUP ZONE');
     expect(setupMarkup).toContain('2v1 @ -15s');
     expect(renderStage(clip.startSec)).not.toContain('class="setup-callout"');
+    expect(renderStage(clip.startSec)).not.toContain('class="pit-setup-radius"');
+
+    const killClip = {
+      ...clip,
+      events: [{
+        t: 1830,
+        kind: 'KILL' as const,
+        teamId: 'blue-ui',
+        side: 'blue',
+        actorId: 'b1',
+        actorName: 'APA',
+        actorChamp: 'Annie',
+        targetId: 'r1',
+        targetName: 'Quad',
+        targetChamp: 'Ryze',
+        x: 6800,
+        y: 7800,
+      }],
+    };
+    const killMarkup = renderToStaticMarkup(createElement(RiftCanvas, {
+      clip: killClip, currentTime: 1831, showTrails: false, showNames: false, showZones: true,
+      onToggleTrails: () => undefined, onToggleNames: () => undefined, onToggleZones: () => undefined,
+    }));
+    expect(killMarkup).toContain('Annie ⚔ Ryze');
+    expect(killMarkup).not.toContain('KILL Annie');
 
     const afterCapture = renderStage(1830);
     const beforeCapture = renderStage(1829.4);

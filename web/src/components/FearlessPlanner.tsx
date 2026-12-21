@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { formatGoldShort } from '../data/interpolation';
 import type { FearlessPlanResult } from '../data/interpolation';
 import type { LinkedFilmContext } from '../lib/filmRoom';
-import { BAN_BASIS, getHomeProfile } from '../lib/draft';
+import { formatBanBasis, getHomeProfile } from '../lib/draft';
 import type { Role, TeamProfile, TurningPointClip } from '../types';
 
 interface FearlessPlannerProps {
@@ -48,6 +48,10 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
   const c9Profile = getHomeProfile(teams);
   const opponent = teams.find((team) => team.teamId === selectedTeamId);
   const selfScout = c9Profile?.teamId === selectedTeamId;
+  const [poolView, setPoolView] = useState<'c9' | 'opponent'>('c9');
+  useEffect(() => {
+    setPoolView('c9');
+  }, [selectedTeamId]);
   const teamClips = useMemo(
     () => clips.filter((c) => c.breakingTeamId === selectedTeamId),
     [clips, selectedTeamId],
@@ -59,6 +63,9 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
   const games = Array.from({ length: seriesLength }, (_, index) => index + 1);
   const manualCount = lockedChampions.length;
   const simulatedCount = simulateLocks ? simulatedChampions.length : 0;
+  const banBasis = formatBanBasis(plan.activeBreakShort, plan.hasBreakEvidence);
+  const activePoolMap = !selfScout && poolView === 'opponent' ? plan.opponentPicksByRole : plan.c9PicksByRole;
+  const activePoolTeam = !selfScout && poolView === 'opponent' ? opponent : c9Profile;
 
   const toggleChampionLock = (champ: string) => {
     onLockedChampionsChange(
@@ -216,11 +223,11 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
           <div className="brief-card draft-block">
             <div className="card-head-row">
               <h4 className="sub-heading">{selfScout ? 'Likely bans against us' : `Priority Target Bans vs ${opponent.name}`}</h4>
-              <span className="card-footnote" title={`${BAN_BASIS} Score: 2.2 × picks + 1.4 × bans against + 4 for WR ≥ 55%.`}>
+              <span className="card-footnote" title={`${banBasis} Formula: 2.2×picks + 1.4×bans + 4(WR≥55%) + 2.5×break-enabler.`}>
                 Click to lock for Bo{seriesLength}
               </span>
             </div>
-            <p className="ban-basis-note">{BAN_BASIS}</p>
+            <p className="ban-basis-note">{banBasis}</p>
             {!plan.targetBans.length && <p className="muted small">No ban candidates remain under current locks.</p>}
             <div className="ban-grid">
               {plan.targetBans.map((c) => (
@@ -239,49 +246,111 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                   <div className="ban-meta mono">
                     {c.picks}g · {c.winRatePct}% WR · {c.bansAgainst}b
                   </div>
+                  {c.breakTag && <div className="ban-break-tag mono">{c.breakTag}</div>}
                 </button>
               ))}
             </div>
           </div>
 
-          {c9Profile ? <div className="brief-card draft-block">
-            <h4 className="sub-heading">
-              {c9Profile.name} Proven Pool Remaining (By Role)
-            </h4>
-            <div className="c9-role-grid">
-              {ROLES.map((role) => {
-                const slot = plan.c9PicksByRole[role];
-                return (
-                  <div key={role} className="c9-role-row">
-                    <div className="c9-role-left">
-                      <span className="role-tag mono">{role}</span>
-                      <span className="c9-player">{slot.player}</span>
-                    </div>
-                    <div className="c9-champ-pills">
-                      {slot.champions.length === 0 ? (
-                        <span className="muted mono">Pool exhausted — flex required</span>
-                      ) : (
-                        slot.champions.map((ch) => (
-                          <button
-                            key={ch.champion}
-                            type="button"
-                            className="pool-chip"
-                            title={`Lock ${ch.champion}`}
-                            onClick={() => toggleChampionLock(ch.champion)}
-                          >
-                            <span>{ch.champion}</span>
-                            <span className="mono muted">
-                              {ch.picks}g · {ch.winRatePct}%
-                            </span>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+          <div className="brief-card draft-block pinch-pool-block">
+            <div className="card-head-row pinch-head-row">
+              <h4 className="sub-heading">
+                {activePoolTeam ? `${activePoolTeam.name} Proven Pool Remaining` : 'Proven Role Pools'}
+              </h4>
+              {!selfScout && c9Profile && (
+                <div className="pool-toggle" role="group" aria-label="Role pool team view">
+                  <button
+                    type="button"
+                    className={`pool-tab ${poolView === 'c9' ? 'active' : ''}`}
+                    aria-pressed={poolView === 'c9'}
+                    onClick={() => setPoolView('c9')}
+                  >
+                    C9 Pool
+                  </button>
+                  <button
+                    type="button"
+                    className={`pool-tab ${poolView === 'opponent' ? 'active' : ''}`}
+                    aria-pressed={poolView === 'opponent'}
+                    onClick={() => setPoolView('opponent')}
+                  >
+                    Opponent
+                  </button>
+                </div>
+              )}
             </div>
-          </div> : <p>Cloud9 role pools unavailable for this data pack.</p>}
+            <p className="ban-basis-note">
+              {selfScout ? 'Our Fearless pinch radar' : `${opponent.name} Fearless pinch radar`} · winning comfort picks (≥3g &amp; ≥50% WR)
+            </p>
+
+            {opponent.rosterPools.length > 0 && (
+              <div
+                className="pinch-radar"
+                role="region"
+                aria-label={selfScout ? 'Cloud9 Fearless pinch radar' : `${opponent.name} Fearless pinch radar`}
+              >
+                {ROLES.map((role) => {
+                  const oppSlot = plan.opponentPicksByRole[role];
+                  const isPinch = oppSlot.pinchLevel === 'pinch';
+                  const isThin = oppSlot.pinchLevel === 'thin';
+                  return (
+                    <button
+                      key={role}
+                      type="button"
+                      className={`pinch-cell ${oppSlot.pinchLevel}`}
+                      title={`${opponent.name} ${role} (${oppSlot.player}): ${oppSlot.provenRemaining} winning comfort picks (≥3g & ≥50% WR) remaining of ${oppSlot.totalRemaining} unlocked`}
+                      onClick={() => {
+                        if (!selfScout) setPoolView('opponent');
+                      }}
+                    >
+                      <span className="pinch-role mono">{role}</span>
+                      <strong className="pinch-count mono">{oppSlot.provenRemaining}</strong>
+                      <span className="pinch-status mono">
+                        {isPinch ? 'PINCH' : isThin ? 'THIN' : 'DEEP'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {activePoolTeam ? (
+              <div className="c9-role-grid">
+                {ROLES.map((role) => {
+                  const slot = activePoolMap[role];
+                  return (
+                    <div key={role} className="c9-role-row">
+                      <div className="c9-role-left">
+                        <span className="role-tag mono">{role}</span>
+                        <span className="c9-player">{slot.player}</span>
+                      </div>
+                      <div className="c9-champ-pills">
+                        {slot.champions.length === 0 ? (
+                          <span className="muted mono">Pool exhausted — flex required</span>
+                        ) : (
+                          slot.champions.map((ch) => (
+                            <button
+                              key={ch.champion}
+                              type="button"
+                              className="pool-chip"
+                              title={`Lock ${ch.champion}`}
+                              onClick={() => toggleChampionLock(ch.champion)}
+                            >
+                              <span>{ch.champion}</span>
+                              <span className="mono muted">
+                                {ch.picks}g · {ch.winRatePct}%
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p>Cloud9 role pools unavailable for this data pack.</p>
+            )}
+          </div>
         </section>
       </div>
 

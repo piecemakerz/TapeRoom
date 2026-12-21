@@ -38,6 +38,16 @@
 - **Pipeline / quality checks:** Processed `745` series, `1,682` valid games, and `3,363` 14m+ turning points in `29.6s`. `npm run verify` confirmed `0` GRID data leaks; Python tests `5/5`, web tests `7/7`, TypeScript checking, and the production build passed.
 - **Honest interpretation / revised prediction:** The new signal can describe relative team differences, but lift-based hit rates were below league expectation on this holdout. The original Top-2 tie did not change; this sample does not support a claim that lift predicts better, so test a new time split or larger holdout before revisiting that conclusion.
 
+### X02 Follow-up 2 — Post-D09 Tightened Pit Break Classification (2026-12-21)
+
+- **Trigger & scope:** Without changing the time split (`Train: < 2026-09-10` → `Test: LCS Split 3 2026 Playoffs`, `n=30` breaks across `4` teams), D09 narrowed non-objective pit-kill radius from `3800` to `2600` units, prevented 3+ tower base pushes without Baron/Dragon kills from being misclassified as pit collapses, and included `-5s` pre-inflection objective kills.
+- **Observed results (`python -m pipeline.build`, `40.04s`, `745` series · `1,682` valid games · `3,363` breaks):**
+  - Team Top-1 `36.7%` vs Global Top-1 `36.7%`; Team Top-2 `66.7%` vs Global Top-2 `66.7%` (raw frequency still ties league baseline).
+  - **Lift Top-1 matched `33.3%` vs league-expected `20.5%` (`+12.8pp` edge; previously `13.3%` vs `25.1%`, `-11.8pp`).**
+  - **Lift Top-2 matched `53.3%` vs league-expected `43.1%` (`+10.2pp` edge; previously `36.7%` vs `42.3%`, `-5.6pp`).**
+  - Role checks unchanged: `99.8%` first-scuttle jungler, `100.0%` support-lowest-CS, `97.3%` canonical role agreement (`16,820` slots).
+- **Honest interpretation:** Eliminating the `3800`-unit mid-river misclassification removed label noise that had previously collapsed diverse team breaks into generic Baron counts. Even with positive holdout lift (`+12.8pp` Top-1, `+10.2pp` Top-2), `n=30` remains a small single-playoff sample, so TapeRoom continues to present break shares and lift strictly as descriptive scouting context rather than a win-prediction oracle.
+
 ---
 
 ## X03 — Optional external cold test (uncollected)
@@ -58,9 +68,13 @@
     2. **`2958257` (`2026-06-07` LCS Split 2 Playoffs G1 · LYON vs Cloud9 Kia):** 공개 기록 `LYON 승(시리즈 3-0)`, `Berserker(Lucian)·Isles(Milio)` vs `Zven(Senna)·Vulcan(Nautilus)` 일치. `42:00–43:00`(`3타워 + 5-0 한타`, `-4,960G`)이 43분 종료 구간을 포착.
     3. **`3000374` (`2026-09-27` LCS Split 3 Playoffs G4 · Team Liquid Alienware vs Cloud9 Kia):** 공개 기록 `TL 역전승(3-1 마감) / 47:04` vs GRID `47:01`(3초 차). 10인 챔피언(`Ambessa·Pantheon·Lissandra·Ashe·Seraphine` vs `Olaf·Skarner·Aurora·Caitlyn·Bard`) 100% 일치. `19:30–20:30`(`드래곤 + 1타워 + 4-1 한타`, `-5,038G`)이 중반 C9의 드래곤 역전 변곡점을 정확히 포착.
     4. **`3000378` (`2026-10-03` LCS Split 3 Playoffs G2 & G4 · Cloud9 Kia vs LYON):** 공개 기록 G2(`Tactical Yunara·Lulu·Gnar·Skarner·Aurora`) 및 G4(`Dhokla Garen·Trundle·Ryze·Jinx·Alistar` vs `Renekton·Vi·Taliyah·Aphelios·Thresh`) 10인 로스터 및 자동 포지션 추론 100% 일치.
+    5. **`3000372` (`2026-09-19` LCS Split 3 Playoffs Upper Semifinal G1 · LYON vs Cloud9 Kia, D09 신규 편입):** 공개 기록(`escorenews`, `strafe`, `lolesports`) `2026-09-19 Cloud9 3-1 승` 일치. `29:00–30:00`(`Baron Nashor + 3-1 fight`, `-2,727G`, `BARON · 4v5 @ -15s`)이 실제 바론 처치(`Thanatos`) 및 역전 구간을 정확히 포착.
+    6. **`2980509` (`2026-09-12` LCS Split 3 Playoffs Upper Quarterfinal G2 · Cloud9 Kia vs Shopify Rebellion, D09 신규 편입):** 공개 기록(`escorenews`, `ggscore`, `lolesports`) `2026-09-12 Cloud9 3-0 승` 및 10인 로스터(`Thanatos/Blaber/Loki/Tactical/Vulcan` vs `Fudge/Contractz/Zinie/Bvoy/Zeyzal`) 100% 일치. `19:30–20:30`(`2-0 fight`, `-4,244G` Non-Flip, 탑 사이드라인 고립 좌표 `[2744, 12613]`) 포착.
+  - *D09 반영 후 `2953533` G2(`C9 vs FLY · 31:00`, `4 Towers + 5-0 fight`)는 `BARON_SETUP_COLLAPSE` 오분류에서 `TOWER_TEMPO_COLLAPSE`로 정정되었으며, 호스팅 5클립이 서로 다른 5개 2026 LCS 팀(`Team Liquid`, `LYON`, `FlyQuest`, `Shopify Rebellion`, `Cloud9 Kia`)과 5종 Break Type을 1:1 커버함을 확인.*
   - *정직한 범위 한계:* 위 검증은 공개 경기 기록(날짜·승패·경기 시간·10인 조합·종료/역전 시점)과의 교차 대조이며, 인간 분석가의 영상 프레임 단위 전수 시청 및 무음 30초 영상 검토는 영상 제작 후 X04-3에서 수행한다.
 - **X04-2 `300×200px` Squint Test 결과 (2026-12-21 KST · PASS):**
-  - `docs/assets/devpost-cover-3x2.png`(`1500×1000`) 및 `film-room-1440x900.png`를 실제 `300×200px`로 축소해 직접 검수: `TapeRoom` 브랜드·2D LoL 전장·Blue↔Red 골드 역전 곡선·`-7.1kG` 및 `Open Fearless Draft` 버튼이 1차 축소 상태에서 잘림 없이 즉각 식별됨을 확인.
+  - 초기 검수: 기존 `devpost-cover-3x2.png`(`1500×1000`) 및 `film-room-1440x900.png` 축소 검증 PASS.
+  - **D11 재검수 (2026-12-21 KST · PASS):** D09/D10 반영 후 재생성한 `devpost-cover-3x2.png`(`1500×1000`)와 `youtube-thumb-16x9.png`(`1920×1080`)를 `300×200px`로 축소 검수: `TapeRoom` 로고·`40h LoL VODs → 60s 2D Replay → Fearless Bans`·`DRAGON · 3v5 @ −15s`·`−5.0k GOLD` (`RED BASE` 비겹침)·`4.2k SETUP ZONE` 원·Blue↔Red 골드 역전 곡선·`LINKED BANS` 3종이 축소 상태에서 즉각 식별됨을 확인.
 - **X04-4 비로그인 시크릿 창 3-클릭 라이브 배포 검증 (2026-12-21 KST · PASS):**
   - 실제 공개 GitHub Pages URL(`https://piecemakerz.github.io/TapeRoom/`, 배포 커밋 `b31c47f`, Actions run `50807527315` `success`)을 비로그인 격리 Chromium 컨텍스트(`1440×900` 및 `390×844`)에서 직접 검증:
   - 페이지 HTTP `200`, `./demo-pack.json` HTTP `200`, 콘솔·페이지·네트워크 오류 `0건`, 데스크톱/모바일 가로 넘침 `0px`.

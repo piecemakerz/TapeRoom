@@ -19,18 +19,18 @@ Most LoL scouting and draft tools stop at static pre-14-minute heatmaps, win-rat
 
 **TapeRoom** connects both into one persistent broadcast workspace:
 
-1. **60-Second 2D Tactical Film Room (`14:00+`):** Streams official GRID LoL `.jsonl.zst` telemetry (10-player simultaneous `{x, y}` coordinates every ~3s, `netWorth`, `baronPowerPlays`, `forwardPercentage`, `visionScore`, 30 exact-coordinate turrets, Dragon/Baron/Elder/Tower events) to auto-cut decisive 60-second inflection clips. Includes original memoized vector terrain, geometric role glyphs, 14-second time-decaying trails with teleport/death discontinuity breaks, 10 reachable side-lineup player inspectors with live pit distance vectors, off-fight `-15s` setup staging readouts, and one-click Beat Navigation (`Setup −15s · Break · Flip → Blue/Red · End`) on a split Blue↔Red gold reversal graph.
-2. **Linked Fearless Bo3/Bo5 Counter-Draft Studio:** Keeps the 2D film mounted beside the draft board so coaches can toggle `Bo3`/`Bo5`, separate manual locks from optional simulated picks, distinguish **Cloud9 self-scout ban risks** from **opponent target bans** (with transparent historical formula disclosure), and export 1-click Markdown or clean `@media print` 1-page Coach Briefs.
+1. **60-Second 2D Tactical Film Room (`14:00+`):** Streams official GRID LoL `.jsonl.zst` telemetry (10-player simultaneous `{x, y}` coordinates every ~3s, `netWorth`, `baronPowerPlays`, `forwardPercentage`, `visionScore`, 30 exact-coordinate turrets, Dragon/Baron/Elder/Tower events) to auto-cut decisive 60-second inflection clips across **5 distinct 2026 LCS Playoff teams**. Includes original memoized vector terrain, geometric role glyphs, 14-second time-decaying trails with teleport/death breaks, unambiguous `Actor ⚔ Target` kill pulses, a visualized **4,200-unit `−15s` pit setup radius ring**, 10 reachable side-lineup player inspectors with live pit distance vectors, and one-click Beat Navigation (`Setup −15s · Dragon/Baron · Break · Flip → Blue/Red · End`) on a split Blue↔Red gold reversal graph.
+2. **Break-Linked Fearless Bo3/Bo5 Counter-Draft Studio & Pinch Radar:** Keeps the 2D film mounted beside the draft board so coaches can toggle `Bo3`/`Bo5`, separate manual locks from optional simulated picks, inspect **break-linked target bans** (tagged with descriptive 2026 macro co-occurrence such as `10× Baron enabler` or `2× Dragon enabler`), monitor the 5-role **Fearless Pinch Radar** (`≥3g & ≥50% WR` comfort depth lighting up `PINCH ≤2` / `THIN 3` across both `C9 Pool` and `Opponent` views using 2026-scoped latest starters), distinguish **Cloud9 self-scout** from **opponent counter** modes, and export 1-click Markdown or clean `@media print` 1-page Coach Briefs.
 
 ---
 
 ## Visual Tour
 
-| 1. 60-Second 2D Film Room | 2. Crowded Telemetry & −15s Pit Setup |
+| 1. 60-Second 2D Film Room | 2. −15s Pit Setup Zone & Distance Vectors |
 | :---: | :---: |
-| ![60-Second 2D Film Room](docs/assets/slide-1-film-room.png) | ![Player Telemetry and Setup](docs/assets/slide-2-flip-telemetry.png) |
+| ![60-Second 2D Film Room](docs/assets/slide-1-film-room.png) | ![Setup Zone and Pit Vectors](docs/assets/slide-2-flip-telemetry.png) |
 
-| 3. Linked Fearless Bo3/Bo5 & Print Brief | 4. Python 3.14 Pipeline & PyCharm Air Workflow |
+| 3. Break-Linked Fearless Bo3/Bo5 & Pinch Radar | 4. Python 3.14 Pipeline & PyCharm Air Workflow |
 | :---: | :---: |
 | ![Linked Fearless War Room and Print Brief](docs/assets/slide-3-fearless-draft.png) | ![Pipeline Architecture and JetBrains Air](docs/assets/slide-4-architecture-jetbrains.png) |
 
@@ -40,12 +40,13 @@ Most LoL scouting and draft tools stop at static pre-14-minute heatmaps, win-rat
 
 | Check | Measured Result |
 | --- | --- |
-| Full corpus streaming pipeline (`Python 3.14` stdlib `compression.zstd`, zero pip deps) | **30.98s** across **745 series · 1,682 valid games · 3,363 14m+ breaks** (re-run: `29.6s`) |
+| Full corpus streaming pipeline (`Python 3.14` stdlib `compression.zstd`, zero pip deps) | **~40–46s** across **745 series · 1,682 valid games · 3,363 14m+ breaks** (initial MVP: `30.98s`) |
 | Deterministic role inference (`16,820` player slots) | **99.8%** first-scuttle jungler · **100.0%** support lowest-CS · **97.3%** canonical consistency |
-| External match cross-check (`X04-1`, all 5 hosted 2026 LCS Playoff clips) | **5/5** match public LCS records (`gol.gg`, `Liquipedia`, `escorenews`) on date, winner, duration (±3s), and all 10 champions/roles |
-| Time-split LCS Split 3 Playoff backtest (`n = 30` breaks — honest reporting) | Team Top-2 **76.7%** ties global Top-2 **76.7%**; lift Top-1 **13.3%** vs **25.1%** expected (`-11.8pp`) — displayed as descriptive profiling, never oversold as a predictive oracle |
-| Automated verification (`npm run verify` + `npm run test:e2e`) | **0** GRID leaks · **5/5** Python · **42/42** Vitest · **5/5** Playwright Chromium E2E across **7 viewports** (`1920×1080` down to `360×800`), `0` overflow, `0` console/network errors |
-| Hosted demo §4(b) compliance (`npm run check:data`) | **0** GRID raw/derived files committed · hosted pack capped at **5** curated `<=75s` excerpts (`196 KB`, `<0.01%` of corpus) |
+| 2026 season roster scoping (`12` LCS teams) | Active 2026 teams isolated from 2025 `LTA` rosters; latest-match starting 5 prioritized across all pools |
+| External match cross-check (`X04-1`, all 5 hosted 2026 LCS Playoff clips) | **5/5** distinct teams (`TL`, `LYON`, `FLY`, `SR`, `C9`) match public LCS records (`gol.gg`, `Liquipedia`, `escorenews`, `lolesports`) |
+| Time-split LCS Split 3 Playoff backtest (`n = 30` breaks — honest reporting) | Team Top-2 **66.7%** ties global Top-2 **66.7%**; tightening pit-kill radius (`3800→2600u`) shifted holdout lift from `-11.8pp` to **`+12.8pp` Top-1 (`33.3%` vs `20.5%`)** & **`+10.2pp` Top-2 (`53.3%` vs `43.1%`)** — still presented strictly as descriptive small-sample scouting |
+| Automated verification (`npm run verify` + `npm run test:e2e`) | **0** GRID leaks · **8/8** Python · **43/43** Vitest · **5/5** Playwright Chromium E2E across **7 viewports** (`1920×1080` down to `360×800`), `0` overflow, `0` console/network errors |
+| Hosted demo §4(b) compliance (`npm run check:data`) | **0** GRID raw/derived files committed · hosted pack capped at **5** curated `<=75s` excerpts across **5 teams** (`208 KB`, `<0.01%` of corpus) |
 
 ---
 
@@ -61,13 +62,13 @@ cd ../TapeRoom
 npm --prefix web ci
 
 # 3. Optional: rebuild full 745-series local index (.local-data/taperoom-full.json, gitignored)
-npm run pipeline        # ~30s on Python 3.14+ (or set STL_DATA_DIR in .env)
+npm run pipeline        # ~30-40s on Python 3.14+ stdlib (Python 3.10–3.13 fallback: pip install zstandard)
 
 # 4. Run locally (dev auto-loads local full index if built, or falls back to §4(b) demo pack)
 npm run dev             # http://127.0.0.1:5179
 
 # 5. Full verification & 7-viewport Chromium E2E
-npm run verify          # check:data + Python (5) + tsc + Vitest (42) + Vite build
+npm run verify          # check:data + Python (8) + tsc + Vitest (43) + Vite build
 npm run test:e2e        # Playwright Chromium production-preview suite (5 tests / 7 viewports)
 ```
 
@@ -77,7 +78,7 @@ npm run test:e2e        # Playwright Chromium production-preview suite (5 tests 
 
 Open `TapeRoom` in **PyCharm 2026.3** (or **WebStorm**) to use:
 - **Three shared Run Configurations** under `.idea/runConfigurations/`: `TapeRoom: Full GRID Pipeline (1,682 Games)`, `TapeRoom: Web Dev Server`, and `TapeRoom: Verify & Data Leak Guard`.
-- **License §4(c) AI Context Protection:** `.aiignore` prevents proprietary GRID `.zst`/`.jsonl`/`.csv` and `.env` files from entering AI context.
+- **Junie Project Guidelines & License §4(c) Protection:** [`.junie/guidelines.md`](.junie/guidelines.md) codifies TapeRoom's 2-step scope, 2026 roster invariants, and mandatory `verify` + 7-viewport E2E gates, while `.aiignore` blocks proprietary GRID `.zst`/`.jsonl`/`.csv` and `.env` files from AI context.
 - **Multi-Model JetBrains Air + Junie Engineering Log:** Read [`docs/AI_WORKFLOW_STORY.md`](docs/AI_WORKFLOW_STORY.md) for the transparent episode-by-episode build story orchestrating **Claude Opus 5.5** (statistical pipeline & backtest honesty) and **GPT-6.3 Astra** (cartographic SVG replay, responsive broadcast UI, and Playwright E2E harness) inside JetBrains Air.
 
 ---

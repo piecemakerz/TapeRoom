@@ -236,19 +236,25 @@ def _classify_break(
     win_events: list[dict[str, Any]],
     pre_frame: dict[str, Any],
     breaking_side: str,
+    obj_events: list[dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Classify the macro cause of a 60-second turning point using events + {x,y} geometry."""
     kinds = Counter(e["kind"] for e in win_events)
+    obj_kinds = Counter(e["kind"] for e in (obj_events if obj_events is not None else win_events))
     kills = [e for e in win_events if e["kind"] == "KILL"]
     breaking_deaths = [e for e in kills if e.get("side") != breaking_side]
 
-    baron_kills = sum(1 for e in kills if dist2d(e["x"], e["y"], BARON_PIT[0], BARON_PIT[1]) <= 3800)
-    dragon_kills = sum(1 for e in kills if dist2d(e["x"], e["y"], DRAGON_PIT[0], DRAGON_PIT[1]) <= 3800)
+    # Tight pit proximity radius (2600u) avoids misclassifying mid-lane aces as Baron/Dragon setups
+    baron_kills = sum(1 for e in kills if dist2d(e["x"], e["y"], BARON_PIT[0], BARON_PIT[1]) <= 2600)
+    dragon_kills = sum(1 for e in kills if dist2d(e["x"], e["y"], DRAGON_PIT[0], DRAGON_PIT[1]) <= 2600)
+    is_base_push = kinds["TOWER"] >= 3
 
     b_baron_pre, r_baron_pre = _pit_headcount(pre_frame, BARON_PIT)
     b_drag_pre, r_drag_pre = _pit_headcount(pre_frame, DRAGON_PIT)
 
-    if kinds["BARON"] > 0 or (baron_kills >= 2 and kinds["ELDER_DRAGON"] == 0):
+    if obj_kinds["BARON"] > 0 or (
+        baron_kills >= 2 and not is_base_push and obj_kinds["ELDER_DRAGON"] == 0 and obj_kinds["DRAGON"] == 0
+    ):
         return (
             "BARON_SETUP_COLLAPSE",
             {
@@ -258,7 +264,7 @@ def _classify_break(
             },
         )
 
-    if kinds["ELDER_DRAGON"] > 0 or kinds["DRAGON"] > 0 or dragon_kills >= 2:
+    if obj_kinds["ELDER_DRAGON"] > 0 or obj_kinds["DRAGON"] > 0 or (dragon_kills >= 2 and not is_base_push):
         return (
             "DRAGON_SOUL_THROW",
             {
@@ -398,7 +404,14 @@ def detect_turning_points(game: ExtractedGame, max_per_game: int = 2) -> list[di
         if len(clip_frames) < 4:
             continue
 
-        break_type, geo_meta = _classify_break(c["winEvents"], pre_frame, c["breakingSide"])
+        # Include major objective kills up to 5s before t0 (e.g. 19:29 Dragon triggering a 19:30 fight)
+        obj_trigger_events = [
+            e
+            for e in game.events
+            if (c["t0"] - 5 <= e["t"] <= c["t1"] and e["kind"] in ("BARON", "DRAGON", "ELDER_DRAGON"))
+            or (c["t0"] <= e["t"] <= c["t1"])
+        ]
+        break_type, geo_meta = _classify_break(c["winEvents"], pre_frame, c["breakingSide"], obj_trigger_events)
         b_meta = BREAK_META[break_type]
 
         breaking_team = game.teams[c["breakingSide"]]
@@ -419,13 +432,13 @@ def detect_turning_points(game: ExtractedGame, max_per_game: int = 2) -> list[di
         fwd_key_g = "rf" if c["breakingSide"] == "blue" else "bf"
 
         # Summarize key objectives/kills for clean coach headline
-        ev_counts = Counter(e["kind"] for e in c["winEvents"])
+        ev_counts = Counter(e["kind"] for e in obj_trigger_events)
         obj_parts = []
         if ev_counts["ELDER_DRAGON"]:
             obj_parts.append("Elder Dragon")
         if ev_counts["BARON"]:
             obj_parts.append("Baron Nashor")
-        if ev_counts["DRAGON"]:
+        if ev_counts["DRAGON"] and not ev_counts["ELDER_DRAGON"]:
             obj_parts.append("Dragon")
         if ev_counts["TOWER"]:
             obj_parts.append(f"{ev_counts['TOWER']} Tower{'s' if ev_counts['TOWER'] > 1 else ''}")
@@ -528,12 +541,30 @@ def detect_turning_points(game: ExtractedGame, max_per_game: int = 2) -> list[di
     return clips
 
 
+def _is_2026_record(event: str, date_str: str) -> bool:
+    return "2026" in event or date_str >= "2026-01-01"
+
+
 def aggregate_team_profiles(
     games: list[ExtractedGame],
     all_clips: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Build aggregated mid/late-game macro profiles & Fearless win-condition tables per team."""
-    league_baseline = compute_league_baseline(all_clips)
+    """Build aggregated mid/late-game macro profiles & Fearless win-condition tables per team.
+
+    Teams with >=3 games in 2026 are scoped to 2026 matches so departed 2025 rosters do not
+    pollute current Fearless Draft pools, and each team's latest starting five are prioritized.
+    """
+    league_baseline_all = compute_league_baseline(all_clips)
+    clips_2026 = [c for c in all_clips if _is_2026_record(c.get("event", ""), c.get("date", ""))]
+    league_baseline_2026 = compute_league_baseline(clips_2026) if clips_2026 else league_baseline_all
+
+    games_2026_count: Counter[str] = Counter()
+    for g in games:
+        if _is_2026_record(g.event, g.started_at[:10]):
+            for side in ("blue", "red"):
+                games_2026_count[g.teams[side]["teamId"]] += 1
+    scoped_2026_teams = {tid for tid, cnt in games_2026_count.items() if cnt >= 3}
+
     team_stats: dict[str, dict[str, Any]] = {}
 
     def _get(tid: str, name: str) -> dict[str, Any]:
@@ -562,9 +593,13 @@ def aggregate_team_profiles(
                 "breakClips": [],
                 "gainClips": [],
                 "championStats": defaultdict(lambda: {"picks": 0, "wins": 0, "roles": Counter()}),
+                "champBreakCaused": defaultdict(Counter),
+                "champBreakSuffered": defaultdict(Counter),
                 "playerPools": defaultdict(lambda: {"name": "", "roles": Counter(), "champions": defaultdict(lambda: {"picks": 0, "wins": 0})}),
                 "bansAgainst": Counter(),
                 "recentDate": "",
+                "latestGameKey": ("", "", 0),
+                "latestStarterIds": set(),
             }
             team_stats[tid] = rec
         if name:
@@ -572,12 +607,17 @@ def aggregate_team_profiles(
         return rec
 
     for g in games:
+        g_date = g.started_at[:10]
+        g_is_2026 = _is_2026_record(g.event, g_date)
         f15 = _find_frame_at(g.frames, min(900, g.duration_sec))
         g15_blue = _gold_diff_blue(f15)
+        g_key = (g.started_at, g.series_id, g.game_number)
 
         for side in ("blue", "red"):
             t = g.teams[side]
             tid = t["teamId"]
+            if tid in scoped_2026_teams and not g_is_2026:
+                continue
             rec = _get(tid, t["name"])
             rec["events"].add(g.event)
             rec["games"] += 1
@@ -591,8 +631,11 @@ def aggregate_team_profiles(
                 rec["redGames"] += 1
                 if t["won"]:
                     rec["redWins"] += 1
-            if g.started_at[:10] > rec["recentDate"]:
-                rec["recentDate"] = g.started_at[:10]
+            if g_date > rec["recentDate"]:
+                rec["recentDate"] = g_date
+            if g_key >= rec["latestGameKey"]:
+                rec["latestGameKey"] = g_key
+                rec["latestStarterIds"] = {p["playerId"] for p in t["players"]}
 
             g15_team = g15_blue if side == "blue" else -g15_blue
             if g15_team >= 1000:
@@ -627,33 +670,43 @@ def aggregate_team_profiles(
                 if t["won"]:
                     pp["champions"][champ]["wins"] += 1
 
-        # Bans against each team
+        # Bans against each team (respect team season scope)
         blue_tid = g.teams["blue"]["teamId"]
         red_tid = g.teams["red"]["teamId"]
         for da in g.draft_actions:
             if da["type"] == "ban" and da["champion"]:
-                if da["teamId"] == blue_tid:
+                if da["teamId"] == blue_tid and (red_tid not in scoped_2026_teams or g_is_2026) and red_tid in team_stats:
                     team_stats[red_tid]["bansAgainst"][da["champion"]] += 1
-                elif da["teamId"] == red_tid:
+                elif da["teamId"] == red_tid and (blue_tid not in scoped_2026_teams or g_is_2026) and blue_tid in team_stats:
                     team_stats[blue_tid]["bansAgainst"][da["champion"]] += 1
 
     for clip in all_clips:
+        c_is_2026 = _is_2026_record(clip.get("event", ""), clip.get("date", ""))
         btid = clip["breakingTeamId"]
         gtid = clip["gainingTeamId"]
-        if btid in team_stats:
-            team_stats[btid]["breaksAgainst"][clip["breakType"]] += 1
-            team_stats[btid]["breakSwingSum"][clip["breakType"]] += int(clip["goldSwingBreaking"])
+        btype = clip["breakType"]
+        roster = clip.get("roster") or []
+        if btid in team_stats and (btid not in scoped_2026_teams or c_is_2026):
+            team_stats[btid]["breaksAgainst"][btype] += 1
+            team_stats[btid]["breakSwingSum"][btype] += int(clip["goldSwingBreaking"])
             team_stats[btid]["breakClips"].append(clip)
-        if gtid in team_stats:
-            team_stats[gtid]["breaksCaused"][clip["breakType"]] += 1
+            for p in roster:
+                if p.get("side") == clip.get("breakingSide") and p.get("champion"):
+                    team_stats[btid]["champBreakSuffered"][p["champion"]][btype] += 1
+        if gtid in team_stats and (gtid not in scoped_2026_teams or c_is_2026):
+            team_stats[gtid]["breaksCaused"][btype] += 1
             team_stats[gtid]["gainClips"].append(clip)
+            for p in roster:
+                if p.get("side") == clip.get("gainingSide") and p.get("champion"):
+                    team_stats[gtid]["champBreakCaused"][p["champion"]][btype] += 1
 
     profiles: list[dict[str, Any]] = []
     for tid, r in team_stats.items():
         if r["games"] < 3:
             continue
         total_breaks = sum(r["breaksAgainst"].values())
-        break_discriminators = build_break_discriminators(r["breakClips"], r["gainClips"], league_baseline)
+        baseline = league_baseline_2026 if tid in scoped_2026_teams else league_baseline_all
+        break_discriminators = build_break_discriminators(r["breakClips"], r["gainClips"], baseline)
 
         # Top priority champions (enablers to ban or protect)
         top_champs = []
@@ -663,6 +716,13 @@ def aggregate_team_profiles(
             reverse=True,
         )[:15]:
             role = cs["roles"].most_common(1)[0][0] if cs["roles"] else "MID"
+            caused_map = r["champBreakCaused"].get(champ, {})
+            suffered_map = r["champBreakSuffered"].get(champ, {})
+            btypes = sorted(set(caused_map.keys()) | set(suffered_map.keys()))
+            break_contexts = {
+                bt: {"caused": int(caused_map.get(bt, 0)), "suffered": int(suffered_map.get(bt, 0))}
+                for bt in btypes
+            }
             top_champs.append(
                 {
                     "champion": champ,
@@ -671,15 +731,16 @@ def aggregate_team_profiles(
                     "wins": cs["wins"],
                     "winRatePct": round(100.0 * cs["wins"] / max(1, cs["picks"]), 1),
                     "bansAgainst": r["bansAgainst"].get(champ, 0),
+                    "breakContexts": break_contexts,
                 }
             )
 
-        # Compact player pools (top 5 active players by games played)
+        # Compact player pools: prioritize latest starting 5, then games played
+        latest_starters = r["latestStarterIds"]
         roster_pools = []
         for pid, pp in sorted(
             r["playerPools"].items(),
-            key=lambda kv: sum(c["picks"] for c in kv[1]["champions"].values()),
-            reverse=True,
+            key=lambda kv: (kv[0] not in latest_starters, -sum(c["picks"] for c in kv[1]["champions"].values())),
         )[:7]:
             role = pp["roles"].most_common(1)[0][0] if pp["roles"] else "MID"
             pool_list = [
@@ -715,6 +776,7 @@ def aggregate_team_profiles(
                 "teamId": tid,
                 "name": r["name"],
                 "isLcs2026": is_lcs26,
+                "seasonScope": "2026" if tid in scoped_2026_teams else "all",
                 "events": sorted(r["events"]),
                 "recentDate": r["recentDate"],
                 "games": r["games"],

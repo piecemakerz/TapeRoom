@@ -15,33 +15,33 @@
 ## Shot-by-Shot Storyboard (`2:30` Total)
 
 ### `0:00 – 0:20` · Hook: From 40 Hours of VOD to One 60-Second 2D Turning Point
-- **Visual:** Open directly on live **TapeRoom** (`Cloud9 Kia vs FlyQuest · LCS Split 2 Playoffs G2 · 31:00`). Press **Play** immediately so all 10 champions move smoothly across the 2D Rift as the gold curve flips from Crimson Red (`-3.2k`) to Cloud9 Cyan (`+3.9k`, **`-7.1kG` swing in 60s**).
+- **Visual:** Open directly on live **TapeRoom** (`Team Liquid Alienware vs Cloud9 Kia · LCS Split 3 Playoffs G4 · 19:15`). Start on **`Setup −15s 19:15`** showing the dashed **`4.2k SETUP ZONE`** ring and **`DRAGON · ● 3v5 @ −15s ◆`**, then press **Play** so all 10 champions converge on Dragon (`19:29`), trigger clear **`Aurora ⚔ Lissandra`** kill pulses (`19:35`), and flip the gold curve from Cloud9 Cyan (`+2.0k`) to Crimson Red (`-3.1k`, **`-5.0kG` swing in 60s**).
 - **On-screen caption:** `40 HRS OF LCS VOD → 60-SECOND 2D TURNING POINTS`
 - **Voiceover:** *"Before a Fearless playoff series, coaches still spend hours scrubbing VODs to find where opponents actually break after 14 minutes — and what to ban to punish it. Meet **TapeRoom**: a 60-second 2D tactical film room wired directly into a Bo3/Bo5 Fearless counter-draft studio, powered by official 2026 GRID LoL telemetry."*
 
-### `0:20 – 0:55` · Live 2D Film Room, Beat Navigation & Crowded-Fight Telemetry
+### `0:20 – 0:55` · Live 2D Film Room, 4.2k Setup Zone & Crowded-Fight Telemetry
 - **Visual:**
-  1. Click **`Setup −15s 30:45`** → **`Break 31:00`** → **`Flip → Blue 31:05`** → **`End 31:49`** on the Beat Bar directly above the split Blue↔Red gold reversal graph (zero scrubbing friction!).
-  2. Click **`MID · Annie (APA)`** in the left side-lineup inspector: show the highlighted token rising above the crowded 5v5 fight, the **14-second decaying movement trail**, and the live **`3.8k` dashed distance vector to Baron Pit**.
-  3. Switch Opponent dropdown to **`Team Liquid Alienware`** (`LCS Split 3 Playoffs G4`) and click **`Setup −15s 19:15`** to show the crisp off-fight **`DRAGON · 3v5 @ −15s`** setup readout matching the right-pane diagnosis (`Team Liquid 3 vs Cloud9 Kia 5`).
-- **On-screen caption:** `10-PLAYER {X,Y} TELEMETRY · EXACT GOLD FLIPS · LIVE PIT DISTANCE VECTOR`
-- **Voiceover:** *"TapeRoom streams all 10 players' simultaneous `{x, y}` coordinates, turrets, vision, and gold curves directly from GRID `.jsonl.zst` files. One click jumps from `-15s` objective staging to the exact observed gold zero-crossing — and even inside a chaotic 5v5 fight, side-lineup inspectors let you select any player to trace their 14-second path and exact distance to Baron or Dragon."*
+  1. Click **`Setup −15s 19:15`** → **`Dragon 19:29`** → **`Break 19:30`** → **`Flip → Red 20:09`** → **`End 20:30`** on the Beat Bar directly above the split Blue↔Red gold reversal graph (zero scrubbing friction!). Point out the `4.2k SETUP ZONE` ring visually matching `3v5 @ −15s` in the right diagnosis card.
+  2. Switch Opponent dropdown to **`LYON`** (`LCS Split 3 Playoffs G1 · 29:00 Baron Setup Collapse`, `BARON · 4v5 @ −15s`, actual Baron slain by Thanatos) and click **`TOP · Gwen (Dhokla)`** in the side-lineup inspector: show the highlighted token rising above the fight, the **14-second decaying movement trail**, and the live **dashed distance vector to Baron Pit**.
+  3. Briefly highlight the Opponent dropdown showing **5 distinct 2026 LCS Playoff teams** with 2D cuts (`Team Liquid`, `LYON`, `FlyQuest`, `Shopify Rebellion`, `Cloud9 Kia`) plus 7 season-profile teams.
+- **On-screen caption:** `4.2K SETUP ZONE · ACTOR ⚔ TARGET KILLS · LIVE PIT DISTANCE VECTOR`
+- **Voiceover:** *"TapeRoom streams all 10 players' simultaneous `{x, y}` coordinates, turrets, vision, and gold curves directly from GRID `.jsonl.zst` files. At minus-15 seconds, the 4,200-unit setup zone ring lets you verify 3v5 or 4v5 headcounts right on the map — and clicking any side-lineup player draws their exact rotation distance to Baron or Dragon."*
 
-### `0:55 – 1:35` · Seamless Film-to-Fearless Bo3/Bo5 War Room & Printable Coach Brief
+### `0:55 – 1:35` · Break-Linked Fearless Bo3/Bo5 War Room, Pinch Radar & Print Brief
 - **Visual:**
-  1. Switch back to **`FlyQuest`** and click **`Open Fearless Draft →`** (highlight that **the 2D tactical film stays mounted right beside the draft board**!).
-  2. Click **`G2`**, lock **`Varus`** and **`Ambessa`** manually (`2 locked · 2 manual`), toggle **`Bo3` / `Bo5`** and optional prior-pick simulation, and point out the transparent historical basis label (*"Ranked by historical picks, bans against and win rate, not this clip"*).
-  3. Switch dropdown to **`Cloud9 Kia`** to show **Self-Scout mode** (manual locks reset cleanly; switches to *"Likely bans against us"*).
-  4. Click **`Copy Brief`** (bottom-right non-blocking toast) and briefly show **`Print Brief`** clean black-on-white 1-page layout with the GRID & Riot Games notice.
-- **On-screen caption:** `WATCH THE 60s BREAK → BUILD THE FEARLESS BO3/BO5 COUNTER → 1-CLICK PRINT BRIEF`
-- **Voiceover:** *"Without leaving the replay, coaches open the linked Fearless Draft War Room right beside the 2D map. Toggle Bo3 or Bo5, keep manual series locks separate from simulated picks, switch cleanly between opponent scouting and Cloud9 self-scouting, and export a 1-click Markdown or print-ready coach brief."*
+  1. Switch back to **`Team Liquid Alienware`** (or **`FlyQuest`**) and click **`Open Fearless Draft →`** (highlight that **the 2D tactical film stays mounted right beside the draft board**!).
+  2. Point out the **break-linked target ban tags** (`2× Dragon enabler`, `4× Dragon breaks`, or LYON's `10× Baron enabler` on Rumble) with transparent descriptive co-occurrence disclosure.
+  3. Click **`G2`**, lock **`Ryze`** and **`Jarvan IV`** manually (`2 locked · 2 manual`), watch the **5-role Fearless Pinch Radar** drop live (`JGL 6→5`, `MID 7→6`; or switch to `FlyQuest`/`Disguised` to show **`PINCH`** / **`THIN`** role alerts!), and click **`Opponent`** vs **`C9 Pool`** to inspect authentic **2026 latest starting rosters** (`Morgan/Josedeodo/Quid/Yeon/CoreJJ` & `Thanatos/Blaber/Loki/Tactical/Vulcan`).
+  4. Switch dropdown to **`Cloud9 Kia`** to show **Self-Scout mode** (`Likely bans against us`), then click **`Copy Brief`** and briefly preview **`Print Brief`** clean black-on-white 1-page layout with pinch targets and the GRID/Riot notice.
+- **On-screen caption:** `BREAK-LINKED BANS · 5-ROLE FEARLESS PINCH RADAR · 1-CLICK PRINT BRIEF`
+- **Voiceover:** *"Without leaving the replay, coaches open the linked Fearless Draft War Room right beside the 2D map. Target bans surface 2026 break-pattern co-occurrence honestly, the 5-role Pinch Radar flags which opponent lane runs dry first across Bo3 or Bo5 locks, and one click exports a clean Markdown or print-ready coach brief."*
 
-### `1:35 – 2:15` · Under the Hood: 31s Python 3.14 Pipeline + PyCharm / Air / Junie Story
+### `1:35 – 2:15` · Under the Hood: Python 3.14 Pipeline + PyCharm / Air / Junie Story
 - **Visual:**
-  1. Switch to **PyCharm 2026.3** showing `.idea/runConfigurations/` (`Full GRID Pipeline`, `Verify & Data Leak Guard`) and terminal output: `745 series · 1,682 valid games · 3,363 breaks in 30.98s` · `99.8% first-scuttle jungler · 100.0% support-CS` · `0 GRID leaks` · `5 Python · 42 Vitest · 4 Playwright Chromium E2E across 7 viewports`.
-  2. Show **JetBrains Air + Junie** multi-model session history (`Claude Opus 5.5` for league-lift & honest time-split Playoff backtest; `GPT-6.3 Astra` for cartographic SVG replay, before/after visual QA across `1920×1080` to `360×800`, and fixing double-signed readouts & mobile controls).
-- **On-screen caption:** `745 SERIES IN 31s (ZERO PIP DEPS) · 0 GRID LEAKS · PYCHARM + AIR + JUNIE`
-- **Voiceover:** *"Under the hood, a zero-dependency Python 3.14 streaming pipeline processes all 745 GRID series — 1,682 valid games — in 31 seconds while automated license guards enforce zero raw data leaks in Git. Using PyCharm 2026.3, JetBrains Air, and Junie, we orchestrated Claude Opus 5.5 for honest time-split backtesting and GPT-6.3 Astra for our cartographic SVG renderer and 7-viewport Playwright E2E suite."*
+  1. Switch to **PyCharm 2026.3** showing `.idea/runConfigurations/`, `.junie/guidelines.md`, `.aiignore`, and terminal output: `745 series · 1,682 valid games · 3,363 breaks` · `99.8% first-scuttle jungler · 100.0% support-CS` · `0 GRID leaks` · `8 Python · 43 Vitest · 5 Playwright Chromium E2E across 7 viewports`.
+  2. Show **JetBrains Air + Junie** multi-model session history (`Claude Opus 5.5` for league-lift & strict time-split Playoff backtest — where tightening Baron pit classification later flipped holdout lift from `-11.8pp` to `+12.8pp` on `n=30`; `GPT-6.3 Astra` for cartographic SVG replay, before/after visual QA across `1920×1080` to `360×800`, and Playwright E2E).
+- **On-screen caption:** `745 SERIES (ZERO PIP DEPS) · 0 GRID LEAKS · PYCHARM + AIR + JUNIE`
+- **Voiceover:** *"Under the hood, a zero-dependency Python 3.14 streaming pipeline processes all 745 GRID series — 1,682 valid games — while automated license guards and `.junie/guidelines.md` enforce zero raw data leaks in Git. Using PyCharm 2026.3, JetBrains Air, and Junie, we orchestrated Claude Opus 5.5 for honest time-split backtesting and GPT-6.3 Astra for our cartographic SVG renderer and 7-viewport Playwright E2E suite."*
 
 ### `2:15 – 2:30` · Closing CTA
 - **Visual:** Return to the crisp `TapeRoom` cover frame (`devpost-cover-3x2.png` / live app) with GitHub URL, live GitHub Pages demo URL, and MIT + GRID/Riot attribution line.

@@ -3,7 +3,7 @@ import { formatClock, formatGoldShort } from '../data/interpolation';
 import type { FearlessPlanResult } from '../data/interpolation';
 import { formatLiftPp, pickTopLiftBreak, summarizePitSetup, timingWindowForSec } from '../lib/breakLift';
 import { dedupeObjectiveEvents } from '../lib/filmRoom';
-import { BAN_BASIS } from '../lib/draft';
+import { formatBanBasis } from '../lib/draft';
 import type { TeamProfile, TurningPointClip } from '../types';
 
 interface BreakDiagnosisProps {
@@ -12,6 +12,8 @@ interface BreakDiagnosisProps {
   selfScout?: boolean;
   liveFlip?: string;
   targetBans: FearlessPlanResult['targetBans'];
+  activeBreakShort?: string;
+  hasBreakEvidence?: boolean;
   onJumpToEvent: (t: number) => void;
   onOpenFearlessPlan: () => void;
 }
@@ -43,9 +45,12 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
   selfScout = false,
   liveFlip,
   targetBans,
+  activeBreakShort,
+  hasBreakEvidence,
   onJumpToEvent,
   onOpenFearlessPlan,
 }) => {
+  const banBasis = formatBanBasis(activeBreakShort, hasBreakEvidence);
   const keyEvents = dedupeObjectiveEvents(clip.events)
     .filter((event) => event.kind !== 'KILL' || event.t >= clip.inflectionSec)
     .sort((a, b) => a.t - b.t);
@@ -169,14 +174,17 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
           <div className="ban-section">
             <div className="ban-section-head">
               <h4>{selfScout ? 'Likely bans against us' : 'Priority target bans'}</h4>
-              <span className="ban-basis-note" title={BAN_BASIS}>{BAN_BASIS}</span>
+              <span className="ban-basis-note" title={banBasis}>{banBasis}</span>
             </div>
             <div className="ban-preview" aria-label={selfScout ? 'Ban risks' : 'Top target bans'}>
               {targetBans.slice(0, 3).map((ban, index) => (
                 <div className="ban-preview-item" key={`${ban.champion}-${ban.role}`}>
-                  <span className="ban-rank mono">0{index + 1}</span>
-                  <strong>{ban.champion}</strong>
-                  <span className="role-tag mono">{ban.role}</span>
+                  <div className="ban-preview-main">
+                    <span className="ban-rank mono">0{index + 1}</span>
+                    <strong>{ban.champion}</strong>
+                    <span className="role-tag mono">{ban.role}</span>
+                  </div>
+                  {ban.breakTag && <span className="ban-break-tag mono">{ban.breakTag}</span>}
                 </div>
               ))}
               {targetBans.length === 0 && <span className="muted">No ban candidates remain under current locks.</span>}

@@ -26,6 +26,7 @@ from pipeline.roles import infer_team_roles
 from pipeline.turning_points import (
     _find_frame_at,
     _gold_diff_blue,
+    _is_2026_record,
     build_break_discriminators,
     compute_league_baseline,
     detect_turning_points,
@@ -112,6 +113,7 @@ def _worker_process_series(
                 "gameNumber": g.game_number,
                 "event": g.event,
                 "stage": g.stage,
+                "startedAt": g.started_at,
                 "date": g.started_at[:10],
                 "patch": g.patch,
                 "durationSec": g.duration_sec,
@@ -182,8 +184,18 @@ def _settle_roles_and_aggregate(
         "rawMatchesCanonicalRolePct": round(100.0 * canonical_matches / max(1, total_slots), 1),
     }
 
-    # Aggregate team profiles
-    league_baseline = compute_league_baseline(all_clips)
+    # Aggregate team profiles (scope teams with >=3 2026 games to 2026 so departed 2025 rosters stay isolated)
+    league_baseline_all = compute_league_baseline(all_clips)
+    clips_2026 = [c for c in all_clips if _is_2026_record(c.get("event", ""), c.get("date", ""))]
+    league_baseline_2026 = compute_league_baseline(clips_2026) if clips_2026 else league_baseline_all
+
+    games_2026_count: Counter[str] = Counter()
+    for g in game_summaries:
+        if _is_2026_record(g["event"], g["date"]):
+            for side in ("blue", "red"):
+                games_2026_count[g["teams"][side]["teamId"]] += 1
+    scoped_2026_teams = {tid for tid, cnt in games_2026_count.items() if cnt >= 3}
+
     team_stats: dict[str, dict[str, Any]] = {}
 
     def _get(tid: str, name: str) -> dict[str, Any]:
@@ -212,11 +224,15 @@ def _settle_roles_and_aggregate(
                 "breakClips": [],
                 "gainClips": [],
                 "championStats": defaultdict(lambda: {"picks": 0, "wins": 0, "roles": Counter()}),
+                "champBreakCaused": defaultdict(Counter),
+                "champBreakSuffered": defaultdict(Counter),
                 "playerPools": defaultdict(
                     lambda: {"name": "", "roles": Counter(), "champions": defaultdict(lambda: {"picks": 0, "wins": 0})}
                 ),
                 "bansAgainst": Counter(),
                 "recentDate": "",
+                "latestGameKey": ("", "", 0),
+                "latestStarterIds": set(),
             }
             team_stats[tid] = rec
         if name:
@@ -224,10 +240,14 @@ def _settle_roles_and_aggregate(
         return rec
 
     for g in game_summaries:
+        g_is_2026 = _is_2026_record(g["event"], g["date"])
         g15_blue = g["g15Blue"]
+        g_key = (g.get("startedAt") or g["date"], g["seriesId"], g["gameNumber"])
         for side in ("blue", "red"):
             t = g["teams"][side]
             tid = t["teamId"]
+            if tid in scoped_2026_teams and not g_is_2026:
+                continue
             rec = _get(tid, t["name"])
             rec["events"].add(g["event"])
             rec["games"] += 1
@@ -243,6 +263,9 @@ def _settle_roles_and_aggregate(
                     rec["redWins"] += 1
             if g["date"] > rec["recentDate"]:
                 rec["recentDate"] = g["date"]
+            if g_key >= rec["latestGameKey"]:
+                rec["latestGameKey"] = g_key
+                rec["latestStarterIds"] = {p["playerId"] for p in t["players"]}
 
             g15_team = g15_blue if side == "blue" else -g15_blue
             if g15_team >= 1000:
@@ -281,28 +304,38 @@ def _settle_roles_and_aggregate(
         red_tid = g["teams"]["red"]["teamId"]
         for da in g["draftActions"]:
             if da["type"] == "ban" and da["champion"]:
-                if da["teamId"] == blue_tid:
+                if da["teamId"] == blue_tid and (red_tid not in scoped_2026_teams or g_is_2026) and red_tid in team_stats:
                     team_stats[red_tid]["bansAgainst"][da["champion"]] += 1
-                elif da["teamId"] == red_tid:
+                elif da["teamId"] == red_tid and (blue_tid not in scoped_2026_teams or g_is_2026) and blue_tid in team_stats:
                     team_stats[blue_tid]["bansAgainst"][da["champion"]] += 1
 
     for clip in all_clips:
+        c_is_2026 = _is_2026_record(clip.get("event", ""), clip.get("date", ""))
         btid = clip["breakingTeamId"]
         gtid = clip["gainingTeamId"]
-        if btid in team_stats:
-            team_stats[btid]["breaksAgainst"][clip["breakType"]] += 1
-            team_stats[btid]["breakSwingSum"][clip["breakType"]] += int(clip["goldSwingBreaking"])
+        btype = clip["breakType"]
+        roster = clip.get("roster") or []
+        if btid in team_stats and (btid not in scoped_2026_teams or c_is_2026):
+            team_stats[btid]["breaksAgainst"][btype] += 1
+            team_stats[btid]["breakSwingSum"][btype] += int(clip["goldSwingBreaking"])
             team_stats[btid]["breakClips"].append(clip)
-        if gtid in team_stats:
-            team_stats[gtid]["breaksCaused"][clip["breakType"]] += 1
+            for p in roster:
+                if p.get("side") == clip.get("breakingSide") and p.get("champion"):
+                    team_stats[btid]["champBreakSuffered"][p["champion"]][btype] += 1
+        if gtid in team_stats and (gtid not in scoped_2026_teams or c_is_2026):
+            team_stats[gtid]["breaksCaused"][btype] += 1
             team_stats[gtid]["gainClips"].append(clip)
+            for p in roster:
+                if p.get("side") == clip.get("gainingSide") and p.get("champion"):
+                    team_stats[gtid]["champBreakCaused"][p["champion"]][btype] += 1
 
     profiles: list[dict[str, Any]] = []
     for tid, r in team_stats.items():
         if r["games"] < 3:
             continue
         total_breaks = sum(r["breaksAgainst"].values())
-        break_discriminators = build_break_discriminators(r["breakClips"], r["gainClips"], league_baseline)
+        baseline = league_baseline_2026 if tid in scoped_2026_teams else league_baseline_all
+        break_discriminators = build_break_discriminators(r["breakClips"], r["gainClips"], baseline)
 
         top_champs = []
         for champ, cs in sorted(
@@ -311,6 +344,13 @@ def _settle_roles_and_aggregate(
             reverse=True,
         )[:15]:
             role = cs["roles"].most_common(1)[0][0] if cs["roles"] else "MID"
+            caused_map = r["champBreakCaused"].get(champ, {})
+            suffered_map = r["champBreakSuffered"].get(champ, {})
+            btypes = sorted(set(caused_map.keys()) | set(suffered_map.keys()))
+            break_contexts = {
+                bt: {"caused": int(caused_map.get(bt, 0)), "suffered": int(suffered_map.get(bt, 0))}
+                for bt in btypes
+            }
             top_champs.append(
                 {
                     "champion": champ,
@@ -319,14 +359,15 @@ def _settle_roles_and_aggregate(
                     "wins": cs["wins"],
                     "winRatePct": round(100.0 * cs["wins"] / max(1, cs["picks"]), 1),
                     "bansAgainst": r["bansAgainst"].get(champ, 0),
+                    "breakContexts": break_contexts,
                 }
             )
 
+        latest_starters = r["latestStarterIds"]
         roster_pools = []
         for pid, pp in sorted(
             r["playerPools"].items(),
-            key=lambda kv: sum(c["picks"] for c in kv[1]["champions"].values()),
-            reverse=True,
+            key=lambda kv: (kv[0] not in latest_starters, -sum(c["picks"] for c in kv[1]["champions"].values())),
         )[:7]:
             role = pp["roles"].most_common(1)[0][0] if pp["roles"] else "MID"
             pool_list = [
@@ -362,6 +403,7 @@ def _settle_roles_and_aggregate(
                 "teamId": tid,
                 "name": r["name"],
                 "isLcs2026": is_lcs26,
+                "seasonScope": "2026" if tid in scoped_2026_teams else "all",
                 "events": sorted(r["events"]),
                 "recentDate": r["recentDate"],
                 "games": r["games"],
@@ -480,44 +522,94 @@ def _run_time_split_backtest(game_summaries: list[dict[str, Any]], all_clips: li
 
 
 def _select_demo_clips(all_clips: list[dict[str, Any]], max_clips: int = 5) -> list[dict[str, Any]]:
-    """Select <=5 diverse, high-drama Cloud9 Kia / LCS 2026 Playoff 75s excerpts under LICENSE §4(b)."""
-    c9_playoffs = [
-        c
-        for c in all_clips
-        if ("Cloud9" in c["blueTeam"]["name"] or "Cloud9" in c["redTeam"]["name"])
-        and "2026" in c["event"]
-        and "Playoff" in c["stage"]
-    ]
-    c9_2026 = [
-        c
-        for c in all_clips
-        if ("Cloud9" in c["blueTeam"]["name"] or "Cloud9" in c["redTeam"]["name"])
-        and "2026" in c["event"]
-    ]
-    pool = c9_playoffs if len(c9_playoffs) >= max_clips else (c9_2026 or all_clips)
-    pool.sort(key=lambda c: (not c["leadFlip"], -c["impactScore"]))
+    """Select <=5 diverse 2026 LCS Playoff/Split 75s excerpts across 5 distinct teams under LICENSE §4(b).
+
+    Prioritizes:
+      1. Four distinct LCS 2026 rival teams breaking (preferring Cloud9 matches, Playoff stages,
+         objective-pit setups, and lead flips across distinct break types).
+      2. Exactly one Cloud9 Kia self-scout clip so coaches can demo both Opponent and Self-Scout modes.
+    """
+    lcs_2026 = [c for c in all_clips if "LCS" in c["event"] and "2026" in c["event"]]
+    pool = lcs_2026 if len(lcs_2026) >= max_clips else all_clips
+
+    def _is_c9(name: str) -> bool:
+        return "Cloud9" in name
+
+    def _is_c9_match(clip: dict[str, Any]) -> bool:
+        return _is_c9(clip["blueTeam"]["name"]) or _is_c9(clip["redTeam"]["name"])
+
+    def _is_playoff(clip: dict[str, Any]) -> bool:
+        return "Playoff" in clip["stage"]
+
+    def _is_main_lcs(clip: dict[str, Any]) -> bool:
+        return "Promotion" not in clip["event"]
+
+    def _has_pit(clip: dict[str, Any]) -> bool:
+        return bool((clip.get("geoMeta") or {}).get("focusPit"))
+
+    def _rank_key(clip: dict[str, Any]) -> tuple[Any, ...]:
+        return (
+            not _is_main_lcs(clip),
+            not _is_playoff(clip),
+            not _is_c9_match(clip),
+            not clip["leadFlip"],
+            not _has_pit(clip),
+            -clip["impactScore"],
+        )
+
+    rivals = sorted([c for c in pool if not _is_c9(c["breakingTeamName"])], key=_rank_key)
+    self_clips = sorted([c for c in pool if _is_c9(c["breakingTeamName"])], key=_rank_key)
 
     chosen: list[dict[str, Any]] = []
     seen_games: set[str] = set()
+    seen_teams: set[str] = set()
     seen_types: set[str] = set()
 
-    for c in pool:
-        if c["gameId"] in seen_games:
-            continue
-        if c["breakType"] not in seen_types:
-            chosen.append(c)
-            seen_games.add(c["gameId"])
-            seen_types.add(c["breakType"])
-        if len(chosen) >= max_clips:
-            return chosen
+    rival_cap = max(0, max_clips - (1 if self_clips else 0))
 
-    for c in pool:
+    # Pass 1: distinct rival breaking teams + distinct break types
+    for c in rivals:
+        if len(chosen) >= rival_cap:
+            break
+        if c["gameId"] in seen_games or c["breakingTeamId"] in seen_teams or c["breakType"] in seen_types:
+            continue
+        chosen.append(c)
+        seen_games.add(c["gameId"])
+        seen_teams.add(c["breakingTeamId"])
+        seen_types.add(c["breakType"])
+
+    # Pass 2: distinct rival breaking teams (allow repeated break type if needed)
+    for c in rivals:
+        if len(chosen) >= rival_cap:
+            break
+        if c["gameId"] in seen_games or c["breakingTeamId"] in seen_teams:
+            continue
+        chosen.append(c)
+        seen_games.add(c["gameId"])
+        seen_teams.add(c["breakingTeamId"])
+        seen_types.add(c["breakType"])
+
+    # Pass 3: add 1 Cloud9 Kia self-scout clip (preferring an unseen break type)
+    if self_clips and len(chosen) < max_clips:
+        c9_pick = next(
+            (c for c in self_clips if c["gameId"] not in seen_games and c["breakType"] not in seen_types),
+            next((c for c in self_clips if c["gameId"] not in seen_games), None),
+        )
+        if c9_pick is not None:
+            chosen.append(c9_pick)
+            seen_games.add(c9_pick["gameId"])
+            seen_teams.add(c9_pick["breakingTeamId"])
+            seen_types.add(c9_pick["breakType"])
+
+    # Pass 4: fallback fill if corpus is tiny (e.g. synthetic test)
+    for c in sorted(pool, key=_rank_key):
+        if len(chosen) >= max_clips:
+            break
         if c["gameId"] in seen_games:
             continue
         chosen.append(c)
         seen_games.add(c["gameId"])
-        if len(chosen) >= max_clips:
-            break
+
     return chosen
 
 

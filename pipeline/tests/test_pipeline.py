@@ -6,8 +6,9 @@ import unittest
 
 from pipeline.grid_reader import BARON_PIT, DRAGON_PIT, parse_series_envelopes
 from pipeline.roles import assign_and_settle_roles
-from pipeline.build import _run_time_split_backtest
+from pipeline.build import _run_time_split_backtest, _select_demo_clips
 from pipeline.turning_points import (
+    _classify_break,
     aggregate_team_profiles,
     build_break_discriminators,
     compute_league_baseline,
@@ -199,6 +200,11 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(c9["breakBreakdown"][0]["breakType"], "BARON_SETUP_COLLAPSE")
         self.assertIn("liftPp", c9["breakBreakdown"][0])
         self.assertIn("timingBreakdown", c9)
+        c9_ori = next(ch for ch in c9["topChampions"] if ch["champion"] == "Orianna")
+        self.assertGreaterEqual(c9_ori["breakContexts"]["BARON_SETUP_COLLAPSE"]["suffered"], 1)
+        rival = next(p for p in profiles if p["name"] == "Rival Five")
+        rival_vi = next(ch for ch in rival["topChampions"] if ch["champion"] == "Vi")
+        self.assertGreaterEqual(rival_vi["breakContexts"]["BARON_SETUP_COLLAPSE"]["caused"], 1)
 
     def test_league_share_and_team_lift_are_calculated(self) -> None:
         clips = [
@@ -290,6 +296,102 @@ class PipelineTests(unittest.TestCase):
         self.assertLessEqual(games[0].duration_sec, 7200)
         clips = detect_turning_points(games[0], max_per_game=2)
         self.assertGreaterEqual(len(clips), 1)
+
+    def test_mid_lane_base_push_without_baron_is_not_classified_as_baron_setup(self) -> None:
+        # Kills ~3200 units from Baron pit (mid river) + 4 towers destroyed, zero Baron slain
+        pre_frame = {"p": [["b1", "b", 7500, 7500, 1, 0, 0], ["r1", "r", 4900, 10200, 1, 0, 0]]}
+        win_events = [
+            {"t": 1860, "kind": "KILL", "side": "blue", "x": 6900.0, "y": 7900.0},
+            {"t": 1863, "kind": "KILL", "side": "blue", "x": 7100.0, "y": 7800.0},
+            {"t": 1880, "kind": "TOWER", "side": "blue", "x": 9000.0, "y": 9000.0},
+            {"t": 1890, "kind": "TOWER", "side": "blue", "x": 10000.0, "y": 10000.0},
+            {"t": 1900, "kind": "TOWER", "side": "blue", "x": 11000.0, "y": 11000.0},
+            {"t": 1904, "kind": "TOWER", "side": "blue", "x": 12000.0, "y": 12000.0},
+        ]
+        btype, geo = _classify_break(win_events, pre_frame, "red", win_events)
+        self.assertEqual(btype, "TOWER_TEMPO_COLLAPSE")
+        self.assertIsNone(geo.get("focusPit"))
+
+    def test_2026_season_scoping_excludes_2025_rosters_and_prioritizes_latest_starters(self) -> None:
+        from copy import deepcopy
+
+        meta_2025 = {
+            "series_id": "8000001",
+            "event": "LTA North - Split 2 2025",
+            "stage": "Regular Season",
+            "scheduled_start": "2025-05-10T20:00:00Z",
+        }
+        g25 = parse_series_envelopes(iter(_synthetic_envelopes()), meta_2025)[0]
+        g25.started_at = "2025-05-10T20:00:00Z"
+        g25.teams["blue"]["players"][0]["playerId"] = "old-top-2025"
+        g25.teams["blue"]["players"][0]["name"] = "Departed2025"
+        g25.early_samples["old-top-2025"] = g25.early_samples.pop("b1")
+        g25.early_cs["old-top-2025"] = g25.early_cs.pop("b1")
+
+        meta_2026 = {
+            "series_id": "9000001",
+            "event": "LCS - Split 3 2026",
+            "stage": "Playoffs",
+            "scheduled_start": "2026-09-20T20:00:00Z",
+        }
+        g26_early = parse_series_envelopes(iter(_synthetic_envelopes()), meta_2026)[0]
+        g26_early.started_at = "2026-05-01T20:00:00Z"
+        g26_early.teams["blue"]["players"][3]["playerId"] = "split2-bot"
+        g26_early.teams["blue"]["players"][3]["name"] = "Split2Bot"
+        g26_early.early_samples["split2-bot"] = g26_early.early_samples.pop("b4")
+        g26_early.early_cs["split2-bot"] = g26_early.early_cs.pop("b4")
+
+        g26_latest = deepcopy(g26_early)
+        g26_latest.started_at = "2026-10-03T20:00:00Z"
+        g26_latest.series_id = "9000002"
+        g26_latest.teams["blue"]["players"][3]["playerId"] = "split3-bot"
+        g26_latest.teams["blue"]["players"][3]["name"] = "Split3Starter"
+        g26_latest.early_samples["split3-bot"] = g26_latest.early_samples.pop("split2-bot")
+        g26_latest.early_cs["split3-bot"] = g26_latest.early_cs.pop("split2-bot")
+
+        games = [g25, g25, g25, g25, g26_early, g26_early, g26_latest]
+        assign_and_settle_roles(games)
+        profiles = aggregate_team_profiles(games, [])
+        c9 = next(p for p in profiles if p["name"] == "Cloud9 Kia")
+        self.assertEqual(c9["seasonScope"], "2026")
+        self.assertEqual(c9["games"], 3)
+        pool_names = [rp["name"] for rp in c9["rosterPools"]]
+        self.assertNotIn("Departed2025", pool_names)
+        bot_entries = [rp["name"] for rp in c9["rosterPools"] if rp["role"] == "BOT"]
+        self.assertEqual(bot_entries[0], "Split3Starter")
+
+    def test_select_demo_clips_diversifies_five_distinct_teams_with_one_c9_self_scout(self) -> None:
+        def _clip(cid: str, gid: str, bteam: str, gteam: str, btype: str, score: float, pit: str | None = "BARON"):
+            return {
+                "clipId": cid,
+                "gameId": gid,
+                "event": "LCS - Split 3 2026",
+                "stage": "Playoffs",
+                "blueTeam": {"id": bteam, "name": bteam},
+                "redTeam": {"id": gteam, "name": gteam},
+                "breakingTeamId": bteam,
+                "breakingTeamName": bteam,
+                "gainingTeamId": gteam,
+                "gainingTeamName": gteam,
+                "breakType": btype,
+                "leadFlip": True,
+                "impactScore": score,
+                "geoMeta": {"focusPit": pit},
+            }
+
+        clips = [
+            _clip("c1", "g1", "Cloud9 Kia", "LYON", "BARON_SETUP_COLLAPSE", 9500),
+            _clip("c2", "g2", "Cloud9 Kia", "FlyQuest", "DRAGON_SOUL_THROW", 9200, "DRAGON"),
+            _clip("c3", "g3", "Team Liquid Alienware", "Cloud9 Kia", "DRAGON_SOUL_THROW", 8800, "DRAGON"),
+            _clip("c4", "g4", "FlyQuest", "Cloud9 Kia", "TOWER_TEMPO_COLLAPSE", 8700, None),
+            _clip("c5", "g5", "LYON", "Sentinels", "BARON_SETUP_COLLAPSE", 8200, "BARON"),
+            _clip("c6", "g6", "Disguised", "Cloud9 Kia", "SIDE_LANE_OVEREXTENSION", 7800, None),
+        ]
+        chosen = _select_demo_clips(clips, max_clips=5)
+        self.assertEqual(len(chosen), 5)
+        breaking_teams = [c["breakingTeamName"] for c in chosen]
+        self.assertEqual(len(set(breaking_teams)), 5)
+        self.assertEqual(breaking_teams.count("Cloud9 Kia"), 1)
 
 
 if __name__ == "__main__":

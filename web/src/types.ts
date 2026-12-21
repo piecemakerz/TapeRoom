@@ -115,6 +115,11 @@ export interface TimingBreakdown {
   liftPp?: number;
 }
 
+export interface ChampionBreakContext {
+  caused: number;
+  suffered: number;
+}
+
 export interface TeamChampionStat {
   champion: string;
   role: Role;
@@ -122,6 +127,7 @@ export interface TeamChampionStat {
   wins: number;
   winRatePct: number;
   bansAgainst: number;
+  breakContexts?: Record<string, ChampionBreakContext>;
 }
 
 export interface PlayerPool {
@@ -141,6 +147,7 @@ export interface TeamProfile {
   teamId: string;
   name: string;
   isLcs2026: boolean;
+  seasonScope?: '2026' | 'all';
   events: string[];
   recentDate: string;
   games: number;

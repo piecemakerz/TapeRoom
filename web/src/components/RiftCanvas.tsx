@@ -120,7 +120,10 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   if (showDistance) occupied.push(distanceLabel);
   const eventLabels = activeEvents.map((event) => {
     const pt = projectRift(event.x, event.y);
-    const text = event.kind === 'KILL' ? `KILL ${event.actorChamp || event.actorName}` : event.kind.replace('_', ' ');
+    const actor = event.actorChamp || event.actorName;
+    const text = event.kind === 'KILL'
+      ? event.targetChamp ? `${actor} ⚔ ${event.targetChamp}` : `${actor} +1`
+      : event.kind.replace('_', ' ');
     const w = text.length * 5.5 + 5;
     const x = Math.max(w, Math.min(MAP_SIZE - w, pt.sx));
     const y = [38, 64, 90, 116, 142].flatMap((offset) => [pt.sy - offset, pt.sy + offset])
@@ -233,6 +236,25 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
               />
             </g>
           )}
+
+          {showZones && showSetupCallout && focusPit && (() => {
+            const pitPt = focusPit === 'BARON' ? baronPt : dragonPt;
+            const setupRadiusPx = (4200 / 15000) * MAP_SIZE;
+            const labelY = focusPit === 'BARON' ? pitPt.sy + setupRadiusPx - 10 : pitPt.sy - setupRadiusPx + 18;
+            return (
+              <g
+                className={`pit-setup-zone ${focusPit.toLowerCase()}`}
+                clipPath={`url(#${idPrefix}-board)`}
+                pointerEvents="none"
+                aria-hidden="true"
+              >
+                <circle cx={pitPt.sx} cy={pitPt.sy} r={setupRadiusPx} className="pit-setup-radius" />
+                <text x={pitPt.sx} y={labelY} textAnchor="middle" className="pit-setup-zone-label">
+                  4.2k SETUP ZONE · −15s
+                </text>
+              </g>
+            );
+          })()}
 
           <g className="objective-site" role="img" aria-label="BARON PIT">
             <path d={`M ${baronPt.sx} ${baronPt.sy - 12} L ${baronPt.sx + 11} ${baronPt.sy - 6} L ${baronPt.sx + 11} ${baronPt.sy + 6} L ${baronPt.sx} ${baronPt.sy + 12} L ${baronPt.sx - 11} ${baronPt.sy + 6} L ${baronPt.sx - 11} ${baronPt.sy - 6} Z`} className="baron-pit-glyph" />

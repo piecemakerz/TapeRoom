@@ -62,9 +62,12 @@ export const App: React.FC = () => {
     loadTapeRoomPack()
       .then((data) => {
         if (!alive) return;
-        // Prioritize Cloud9 Kia 2026 lead-flip clips at the top of the default reel
+        // Prioritize opponent scouting cuts from 2026 Cloud9 matches with objective-pit setups
         const homeId = getHomeProfile(data.teams)?.teamId;
         const sortedClips = [...data.clips].sort((a, b) => {
+          const aOpp = a.breakingTeamId !== homeId ? 1 : 0;
+          const bOpp = b.breakingTeamId !== homeId ? 1 : 0;
+          if (aOpp !== bOpp) return bOpp - aOpp;
           const aC9 =
             a.blueTeam.id === homeId || a.redTeam.id === homeId ? 1 : 0;
           const bC9 =
@@ -73,6 +76,9 @@ export const App: React.FC = () => {
           const a26 = a.event.includes('2026') ? 1 : 0;
           const b26 = b.event.includes('2026') ? 1 : 0;
           if (a26 !== b26) return b26 - a26;
+          const aPit = a.geoMeta?.focusPit ? 1 : 0;
+          const bPit = b.geoMeta?.focusPit ? 1 : 0;
+          if (aPit !== bPit) return bPit - aPit;
           return b.impactScore - a.impactScore;
         });
         const normalized: TapeRoomPack = { ...data, clips: sortedClips };
@@ -148,7 +154,8 @@ export const App: React.FC = () => {
     const home = getHomeProfile(pack.teams);
     const selfScout = home?.teamId === opponent.teamId;
     const locks = getSeriesLocks(opponent, home, lockedChampions, seriesGame, simulateLocks);
-    const plan = computeFearlessPlan(opponent, home, new Set(locks.effective));
+    const activeBreakType = activeClip?.breakType ?? opponent.breakBreakdown[0]?.breakType;
+    const plan = computeFearlessPlan(opponent, home, new Set(locks.effective), activeBreakType);
     const brief = createCoachBrief({
       opponent,
       clip: activeClip,
@@ -568,6 +575,8 @@ export const App: React.FC = () => {
                   selfScout={coachBriefData.selfScout}
                   breakingProfile={focusProfile}
                   targetBans={coachBriefData.plan.targetBans}
+                  activeBreakShort={coachBriefData.plan.activeBreakShort}
+                  hasBreakEvidence={coachBriefData.plan.hasBreakEvidence}
                   onJumpToEvent={(time) => {
                     setIsPlaying(false);
                     setCurrentTime(time);
