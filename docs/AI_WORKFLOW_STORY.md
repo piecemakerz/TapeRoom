@@ -139,5 +139,5 @@ Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Juni
 
 ### Remaining Pre-Submission Checklist
 
-- **X04-4 Live Incognito Check:** Deploy GitHub Pages via `.github/workflows/deploy-pages.yml` and verify zero-login access across 3 clicks.
-- **X04-3 Demo Video & Silent 30s Screening:** Record `< 3:00` walkthrough following `docs/DEMO_VIDEO_SCRIPT.md` with English captions and verify mute-first-30s clarity.
+- **X04-4 Live Incognito Check — COMPLETED (2026-12-21):** Verified `https://piecemakerz.github.io/TapeRoom/` (Actions run `50807527315`, commit `b31c47f`) in a fresh non-logged-in Chromium context (`1440×900` & `390×844`): HTTP `200`, `./demo-pack.json` HTTP `200`, `0` console/network errors, `0px` horizontal overflow, live Annie pit distance (`3.8k units`), G2 manual locks (`2 locked · 2 manual`), and `LYON` profile-only auto-routing + 1-click return to `Team Liquid Alienware`.
+- **X04-3 Demo Video & Silent 30s Screening (Remaining):** Record `< 3:00` walkthrough following `docs/DEMO_VIDEO_SCRIPT.md` with English captions and verify mute-first-30s clarity.
