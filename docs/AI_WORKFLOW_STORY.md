@@ -8,7 +8,7 @@
 
 | Stage | Environment & Model | Engineering Problem Solved | Verified Evidence |
 | --- | --- | --- | --- |
-| **Setup** | **PyCharm 2026.3** (Native IDE) | License §4(c) privacy opt-out, `.aiignore` GRID guard, 3 shared `.idea/runConfigurations/` | `npm run check:data`: **0 GRID leaks** |
+| **Setup** | **PyCharm 2026.3** (Native IDE) | License §4(c) privacy opt-out, `.aiignore` GRID guard, 3 shared `.idea/runConfigurations/` | `npm run check:data`: **0 GRID leaks** · [Run Config capture](assets/workflow-runconfig-verify-pycharm.jpg) |
 | **Phase 1** | Antigravity (Gemini) | Zero-dep Python 3.14 streaming across **745 GRID series**, Windows 2.5GB IPC fix, corrupted epoch clock guard | **30.98s** full run · `99.8%` jungler · `100%` support · `5/5` Python tests |
 | **Episode 1** | **PyCharm Air + Junie (`Claude Opus 5.5`)** | League-relative break lift (`liftPp`), `-15s` pit setup deltas, honest time-split Playoff backtest (`n=30`) | `76.7%` vs `76.7%` baseline, lift edge `-11.8pp` (reported honestly) · [Ep 1 screenshot](assets/workflow-ep1-air-junie-opus.jpg) |
 | **Episodes 2–6** | **PyCharm Air + Junie (`GPT-6.3 Astra`)** | Interactive 2D Rift (`TacticalTerrain.tsx`), `replayVisuals.ts`, zero-line split gold flips, clean-slate CSS rewrite, `Bo3/Bo5` Fearless studio | Vitest `7 → 36` tests · [Ep 2](assets/workflow-ep2-air-junie-astra.png) · [Ep 3](assets/workflow-ep3-air-junie-astra.png) · [Ep 5](assets/workflow-ep5-air-junie-astra.png) |
@@ -133,9 +133,11 @@ Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Juni
 - **UI/UX readability simplification (`D08`):** Reviewing the recorded 8-second README GIF showed overly dense chrome (9 stacked bars on the left, permanently expanded filter selects, 17-block flat right brief). Collapsed desktop filters into a unified `Filters` toggle popover, removed the redundant `stage-heading` and duplicate scrubber gold text (retaining `aria-label`), rebuilt `01 Break Brief` into 3 elevated floating cards (Verdict Hero, 2-tile Evidence Snapshot + bars, Counter-Macro Draft Lever + boxed target-ban chips), and compacted the `02 Fearless Draft` header so Cloud9's remaining role pool renders above the fold.
 - **Hosted-demo profile-only team fix:** Auditing the 12-team dropdown in `demo-pack.json` revealed that 9 profile-only teams (capped at 5 hosted clips under GRID §4(b)) previously opened empty dark error states. Grouped the Opponent selector into `With 2D Film Clips` vs `Season Profile & Fearless Draft Only`, auto-switched profile-only selections straight into `02 Fearless Draft`, and added an interactive §4(b) coverage card with 1-click jumps to live 2D clips.
 - **Verification:** `npm run verify` (`0` GRID leaks, Python `5/5`, TypeScript `0` errors, Vitest `42/42`, Vite build) and `npm run test:e2e` (`5/5` Chromium E2E tests across all 7 viewports `1920×1080` → `360×800` + profile-only auto-routing check) passed with `0` console/network errors and `0` horizontal overflow. Refreshed `taperoom-demo-8s.gif`, V2 cover/thumbnail, and all 4 Devpost gallery slides from the latest production build.
+- **Captured PyCharm 2026.3 Run Configuration evidence (`TapeRoom: Verify & Data Leak Guard`, `42 passed`, `built in 700ms`, exit code `0`, Python `3.14.0`, Air session history visible):**
+
+![PyCharm 2026.3 Shared Run Configuration — Verify & Data Leak Guard Pass](assets/workflow-runconfig-verify-pycharm.jpg)
 
 ### Remaining Pre-Submission Checklist
 
-- **X04-4 Live Incognito Check:** Push public GitHub repo, deploy GitHub Pages via `.github/workflows/deploy-pages.yml`, and verify zero-login access across 3 clicks.
+- **X04-4 Live Incognito Check:** Deploy GitHub Pages via `.github/workflows/deploy-pages.yml` and verify zero-login access across 3 clicks.
 - **X04-3 Demo Video & Silent 30s Screening:** Record `< 3:00` walkthrough following `docs/DEMO_VIDEO_SCRIPT.md` with English captions and verify mute-first-30s clarity.
-- **Optional IDE Capture (Zero AI Quota):** Capture one screenshot of running the committed `.idea/runConfigurations/` (`Verify & Data Leak Guard`) inside PyCharm 2026.3.

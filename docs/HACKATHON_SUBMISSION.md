@@ -99,4 +99,4 @@ TapeRoom turns raw GRID LoL series files into a tight, zero-input 2-step coachin
   3. `docs/assets/slide-3-fearless-draft.png`
   4. `docs/assets/slide-4-architecture-jetbrains.png`
 - **README Animated Hero (`7.9s`):** `docs/assets/taperoom-demo-8s.gif`
-- **Bonus Prize Workflow Evidence:** `docs/AI_WORKFLOW_STORY.md` + `docs/assets/workflow-ep{1,2,3,5}-*.{jpg,png}`
+- **Bonus Prize Workflow Evidence:** `docs/AI_WORKFLOW_STORY.md` + `docs/assets/workflow-ep{1,2,3,5}-*.{jpg,png}` + `docs/assets/workflow-runconfig-verify-pycharm.jpg`
