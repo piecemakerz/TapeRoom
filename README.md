@@ -1,6 +1,6 @@
 # TapeRoom
 
-**40 hours of LCS tape, cut into 60-second interactive 2D turning points — and the Fearless draft plan to break every opponent.**
+**Turn 40h of LoL VODs into 60-second interactive 2D turning-point replays & Fearless Draft bans — built on 745 official GRID pro series.**
 
 Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026** (**Category 2: League of Legends Macro Scouting & Draft Management** + **Best AI-Powered Workflow Story** bonus prize).
 

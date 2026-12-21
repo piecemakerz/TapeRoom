@@ -2,15 +2,15 @@
 
 > Copy-ready submission text for **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026**
 > - **Primary Track:** Category 2 — League of Legends: Macro Scouting & Draft Management System
-> - **Bonus Prize:** Best AI-Powered Workflow Story (\$1,000)
+> - **Bonus Prize:** Best AI-Powered Workflow Story ($1,000)
 
 ---
 
 ## Project Name & Tagline
 
 - **Project Name:** `TapeRoom`
-- **Elevator Pitch (<= 200 chars):**
-  `40 hours of LCS tape, cut into 60-second interactive 2D turning points — connected straight to a Bo3/Bo5 Fearless counter-draft studio built on official GRID telemetry.`
+- **Elevator Pitch (<= 200 chars, front-loaded for Devpost 2-line gallery card):**
+  `Turn 40h of LoL VODs into 60s 2D turning-point replays & Fearless Draft bans — built on 745 official GRID pro series with PyCharm + JetBrains Air.`
 
 ---
 
