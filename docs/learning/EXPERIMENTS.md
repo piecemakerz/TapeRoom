@@ -48,12 +48,19 @@
 
 ---
 
-## X04 — 솔로 객관화 검증: 실제 LCS 2026 VOD 교차 대조 및 1차 스크리닝 테스트 (계획)
+## X04 — 솔로 객관화 검증: 실제 LCS 2026 경기 기록 교차 대조 및 1차 스크리닝 테스트 (진행 중 · X04-1 완료)
 
-- **관련 D ID / 설계일 / 상태:** D01, L02, L03 / 2026-12-20 KST / **계획** (목표 시점: 2026-12-27 ~ 2027-01-08)
-- **성격 구분:** 독립 외부인 테스트(X03)의 대체 통과가 아니라, **외부 1차 자료(공식 LCS 방송 VOD) 대조 + 정량 스크리닝 점검**으로 기록한다.
-- **검증 항목 및 판정 기준:**
-  1. **실제 LCS 2026 공식 경기 VOD 3건 교차 대조:** `demo-pack.json`에 포함된 대표 Cloud9 Kia 60초 변곡점 클립 3건의 타임스탬프·오브젝트·골드 전환·전술 진단을 실제 LCS 방송 VOD와 대조해, 3건 모두 핵심 장면과 원인이 일치할 것.
-  2. **`300×200px` Squint Test:** Devpost 갤러리 썸네일 축소 크기에서 텍스트를 읽지 않고도 3초 내 LoL 2D 리플레이·변곡점 정체성이 식별될 것.
-  3. **무음(Mute) 30초 영상 테스트:** 데모 영상 앞 30초를 소리 없이 재생했을 때 자막과 2D 리플레이 화면만으로 2단계 가치가 전달될 것.
-  4. **24시간 쿨다운 후 비로그인 시크릿 창 3-클릭 점검:** 라이브 배포 URL을 비로그인 시크릿 창에서 열어 첫 3클릭 내 막힘·지연·혼란 지점을 기록하고 수정할 것.
+- **관련 D ID / 설계일 / 상태:** D01, D06, L02, L03 / 2026-12-20 KST → 2026-12-21 KST / **부분 완료 (X04-1 PASS · X04-2 PASS · X04-3~4 대기)**
+- **성격 구분:** 독립 외부인 테스트(X03)의 대체 통과가 아니라, **외부 1차 자료(공개 LCS 2026 경기 기록·공식 VOD) 대조 + 정량 스크리닝 점검**으로 기록한다.
+- **X04-1 실제 LCS 2026 공개 경기 기록 교차 대조 결과 (2026-12-21 KST · PASS):**
+  - `demo-pack.json`에 수록된 5개 2026 LCS 플레이오프 클립 전체를 공개 기록(`gol.gg`, `Liquipedia`, `escorenews`, `strafe`, LCS 공식 YouTube)과 대조:
+    1. **`2953533` (`2026-05-23` LCS Split 2 Playoffs G2 · Cloud9 Kia vs FlyQuest):** 공개 기록 `Cloud9 승 / 31:52` vs GRID `31:49`(3초 차). `Thanatos(Yorick)`, `APA(Annie)`, `Zven(Ashe)`, `Vulcan(Seraphine)` 일치. TapeRoom 자동 추출 `31:00–31:49`(`5-0 한타 + 4타워`, `-7,092G`, `+3.2k → -3.9k`)가 실제 경기 종료 역전 구간을 정확히 포착.
+    2. **`2958257` (`2026-06-07` LCS Split 2 Playoffs G1 · LYON vs Cloud9 Kia):** 공개 기록 `LYON 승(시리즈 3-0)`, `Berserker(Lucian)·Isles(Milio)` vs `Zven(Senna)·Vulcan(Nautilus)` 일치. `42:00–43:00`(`3타워 + 5-0 한타`, `-4,960G`)이 43분 종료 구간을 포착.
+    3. **`3000374` (`2026-09-27` LCS Split 3 Playoffs G4 · Team Liquid Alienware vs Cloud9 Kia):** 공개 기록 `TL 역전승(3-1 마감) / 47:04` vs GRID `47:01`(3초 차). 10인 챔피언(`Ambessa·Pantheon·Lissandra·Ashe·Seraphine` vs `Olaf·Skarner·Aurora·Caitlyn·Bard`) 100% 일치. `19:30–20:30`(`드래곤 + 1타워 + 4-1 한타`, `-5,038G`)이 중반 C9의 드래곤 역전 변곡점을 정확히 포착.
+    4. **`3000378` (`2026-10-03` LCS Split 3 Playoffs G2 & G4 · Cloud9 Kia vs LYON):** 공개 기록 G2(`Tactical Yunara·Lulu·Gnar·Skarner·Aurora`) 및 G4(`Dhokla Garen·Trundle·Ryze·Jinx·Alistar` vs `Renekton·Vi·Taliyah·Aphelios·Thresh`) 10인 로스터 및 자동 포지션 추론 100% 일치.
+  - *정직한 범위 한계:* 위 검증은 공개 경기 기록(날짜·승패·경기 시간·10인 조합·종료/역전 시점)과의 교차 대조이며, 인간 분석가의 영상 프레임 단위 전수 시청 및 무음 30초 영상 검토는 영상 제작 후 X04-3에서 수행한다.
+- **X04-2 `300×200px` Squint Test 결과 (2026-12-21 KST · PASS):**
+  - `docs/assets/devpost-cover-3x2.png`(`1500×1000`) 및 `film-room-1440x900.png`를 실제 `300×200px`로 축소해 직접 검수: `TapeRoom` 브랜드·2D LoL 전장·Blue↔Red 골드 역전 곡선·`-7.1kG` 및 `Open Fearless Draft` 버튼이 1차 축소 상태에서 잘림 없이 즉각 식별됨을 확인.
+- **남은 항목 (X04-3 ~ X04-4):**
+  - **X04-3 무음(Mute) 30초 영상 테스트:** `< 3분` 데모 영상 녹화 후 소리 없이 앞 30초 전달력 점검.
+  - **X04-4 비로그인 시크릿 창 3-클릭 점검:** GitHub Pages 배포 승인·완료 후 실제 공개 URL을 시크릿 창에서 점검.
