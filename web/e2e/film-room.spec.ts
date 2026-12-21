@@ -1,0 +1,231 @@
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Page } from '@playwright/test';
+
+const screenshotDirectory = fileURLToPath(new URL('../../.runtime/playwright/screenshots/', import.meta.url));
+const viewports = [
+  { name: '1920x1080', width: 1920, height: 1080 },
+  { name: '1440x900', width: 1440, height: 900 },
+  { name: '1366x768', width: 1366, height: 768 },
+  { name: '1280x800', width: 1280, height: 800 },
+  { name: '768x1024', width: 768, height: 1024 },
+  { name: '390x844', width: 390, height: 844 },
+  { name: '360x800', width: 360, height: 800 },
+];
+
+function collectBrowserIssues(page: Page): string[] {
+  const issues: string[] = [];
+  const origin = new URL('http://127.0.0.1:5181').origin;
+
+  page.on('pageerror', (error) => issues.push(`Page error: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') issues.push(`Console error: ${message.text()}`);
+  });
+  page.on('requestfailed', (request) => {
+    if (new URL(request.url()).origin === origin) {
+      issues.push(`Failed request: ${request.url()} (${request.failure()?.errorText ?? 'unknown'})`);
+    }
+  });
+  page.on('response', (response) => {
+    if (new URL(response.url()).origin === origin && response.status() >= 400) {
+      issues.push(`HTTP ${response.status()}: ${response.url()}`);
+    }
+  });
+
+  return issues;
+}
+
+async function openFilmRoom(page: Page): Promise<void> {
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: '60-second tactical replay' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: '60-second gold swing timeline scrubber' })).toBeVisible();
+}
+
+test('captures the film room at every requested viewport and checks map integrity', async ({ page }) => {
+  const browserIssues = collectBrowserIssues(page);
+  await mkdir(screenshotDirectory, { recursive: true });
+  await openFilmRoom(page);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByTitle('Jump to inflection start').click();
+  await page.mouse.move(0, 0);
+
+  let desktopScreenshot: Buffer | undefined;
+  for (const viewport of viewports) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await expect(page.getByRole('region', { name: '60-second tactical replay' })).toBeVisible();
+
+    const dimensions = await page.evaluate(() => ({
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: document.documentElement.clientWidth,
+    }));
+    expect(dimensions.documentWidth, `horizontal overflow at ${viewport.name}`).toBeLessThanOrEqual(dimensions.viewportWidth);
+
+    const map = page.locator('.rift-svg');
+    await expect(map).toBeVisible();
+    expect(await map.getAttribute('viewBox')).toBe('0 0 600 600');
+    expect(await map.getAttribute('preserveAspectRatio')).not.toBe('none');
+    const fieldSize = await map.evaluate((svg) => {
+      const rect = svg.getBoundingClientRect();
+      return Math.min(rect.width, rect.height);
+    });
+    expect(fieldSize, `playable field at ${viewport.name}`).toBeGreaterThanOrEqual(350);
+    await expect(page.getByRole('button', { name: 'Play 60s Break' })).toBeInViewport({ ratio: 1 });
+    if (viewport.width >= 1280) await expect(page.locator('.gold-svg')).toBeInViewport({ ratio: 1 });
+
+    const screenshotPath = `${screenshotDirectory}/film-room-${viewport.name}.png`;
+    const screenshot = await page.screenshot({ path: screenshotPath });
+    if (viewport.name === '1440x900') desktopScreenshot = screenshot;
+  }
+
+  expect(desktopScreenshot, '1440x900 screenshot should be available for the squint test').toBeDefined();
+  const thumbnailPage = await page.context().newPage();
+  await thumbnailPage.setViewportSize({ width: 300, height: 200 });
+  const screenshotData = desktopScreenshot!.toString('base64');
+  await thumbnailPage.setContent(`
+    <html><body style="margin:0;background:#080f14;display:grid;place-items:center;width:300px;height:200px;overflow:hidden">
+      <img alt="TapeRoom 1440 by 900 film-room screenshot" src="data:image/png;base64,${screenshotData}"
+        style="display:block;width:300px;height:200px;object-fit:contain" />
+    </body></html>
+  `);
+  await thumbnailPage.screenshot({ path: `${screenshotDirectory}/film-room-squint-300x200.png` });
+  await thumbnailPage.close();
+
+  expect(browserIssues, 'browser console, page, and same-origin network errors').toEqual([]);
+});
+
+test('keeps replay seeking synchronized and carries manual locks into Fearless Draft', async ({ page }) => {
+  const browserIssues = collectBrowserIssues(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFilmRoom(page);
+
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play 60s Break', exact: true })).toBeVisible();
+
+  const timeline = page.getByRole('slider', { name: '60-second gold swing timeline scrubber' });
+  const initialTime = await timeline.getAttribute('aria-valuenow');
+  await timeline.focus();
+  await timeline.press('End');
+  await expect(timeline).not.toHaveAttribute('aria-valuenow', initialTime ?? '');
+  const replayClock = await timeline.getAttribute('aria-valuetext');
+  await expect(page.locator('.clock-readout')).toHaveText(replayClock ?? '');
+
+  await page.getByRole('button', { name: '02 Fearless Draft' }).click();
+  await expect(page.getByRole('heading', { name: /Counter|Self-scout/ })).toBeVisible();
+  const secondGame = page.getByRole('button', { name: 'G2', exact: true });
+  await secondGame.click();
+  await expect(secondGame).toHaveAttribute('aria-pressed', 'true');
+
+  const firstLock = page.locator('button[title^="Lock "]').first();
+  await expect(firstLock).toBeVisible();
+  const firstTitle = await firstLock.getAttribute('title');
+  expect(firstTitle).toBeTruthy();
+  await firstLock.click();
+  const firstChampion = firstTitle!.slice('Lock '.length);
+  await expect(page.getByRole('button', { name: `Unlock ${firstChampion}` })).toBeVisible();
+
+  const lockOptions = page.locator('button[title^="Lock "]');
+  const secondLock = await lockOptions.evaluateAll((buttons, lockedTitle) => buttons
+    .map((button, index) => ({ index, title: button.getAttribute('title') }))
+    .find((button) => button.title !== null && button.title !== lockedTitle), `Lock ${firstChampion}`);
+  expect(secondLock, 'a second distinct champion should remain available to lock').toBeDefined();
+  await lockOptions.nth(secondLock!.index).click();
+  const secondChampion = secondLock!.title!.slice('Lock '.length);
+  await expect(page.getByRole('button', { name: `Unlock ${secondChampion}` })).toBeVisible();
+  await expect(page.getByText(/\d+ locked · 2 manual/)).toBeVisible();
+  await page.screenshot({ path: `${screenshotDirectory}/fearless-draft-2-locks-1440x900.png` });
+
+  await page.getByRole('button', { name: 'G5', exact: true }).click();
+  await page.getByRole('button', { name: 'Bo3', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'G3', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^(G4|G5)$/ })).toHaveCount(0);
+  await expect(page.getByTitle(`Lock ${firstChampion}`, { exact: true })).toHaveCount(0);
+  await page.getByRole('checkbox').check();
+  await expect(page.locator('.locked-chip')).toHaveCount(2);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.coach-brief-print')).toContainText('Game 3 of 3 (Bo3)');
+  await expect(page.locator('.coach-brief-print')).toContainText(`${firstChampion}, ${secondChampion}`);
+  await expect(page.locator('.coach-brief-print')).toContainText('Match data provided by GRID. Not endorsed by Riot Games.');
+  await page.emulateMedia({ media: 'screen' });
+  await page.getByRole('button', { name: 'Bo5', exact: true }).click();
+  await page.getByRole('button', { name: `Unlock ${firstChampion}` }).click();
+  await expect(page.locator('.locked-chip')).toHaveCount(1);
+
+  await page.getByRole('button', { name: '01 Break Brief' }).click();
+  await expect(page.getByRole('button', { name: '01 Break Brief' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.clock-readout')).toHaveText(replayClock ?? '');
+  await page.getByRole('button', { name: /Open Fearless Draft/ }).click();
+  await expect(page.locator('.locked-chip')).toHaveCount(1);
+  await page.locator('.team-select').selectOption({ label: 'Cloud9 Kia' });
+  await page.getByRole('button', { name: '02 Fearless Draft' }).click();
+  await expect(page.getByRole('heading', { name: /Self-scout/ }).first()).toBeVisible();
+  await expect(page.getByText('0 locked · 0 manual', { exact: true })).toBeVisible();
+  await expect(page.locator('.locked-chip')).toHaveCount(0);
+  expect(browserIssues, 'browser console, page, and same-origin network errors').toEqual([]);
+});
+
+test('reverses the observed lead change and cancels a clamped drag', async ({ page }) => {
+  const issues = collectBrowserIssues(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFilmRoom(page);
+  const setup = page.getByRole('button', { name: /Setup −15s/ });
+  await setup.click();
+  await expect(page.locator('.setup-callout')).toBeVisible();
+  await setup.press('b');
+  await expect(page.locator('.clock-readout')).toHaveText('31:00');
+  await setup.press('ArrowLeft');
+  await expect(page.locator('.clock-readout')).toHaveText('30:55');
+  await page.locator('input[type="range"]').press('b');
+  await expect(page.locator('.clock-readout')).toHaveText('30:55');
+  await setup.press('Space');
+  await expect(page.locator('.setup-callout')).toBeVisible();
+  await page.getByRole('button', { name: /Flip → Blue/ }).first().click();
+  await expect(page.locator('.phase-badge')).toHaveText('Flip → Blue');
+  await expect(page.locator('.setup-callout')).toHaveCount(0);
+  const graph = page.locator('.gold-svg');
+  await graph.press('ArrowLeft');
+  await expect(page.locator('.phase-badge')).not.toHaveText('Flip → Blue');
+  const box = (await graph.boundingBox())!;
+  const move = (fraction: number) => page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2);
+  await move(0.4);
+  await page.mouse.down();
+  await move(1.01);
+  await expect(graph).toHaveAttribute('aria-valuenow', (await graph.getAttribute('aria-valuemax'))!);
+  await move(0);
+  await expect(graph).toHaveAttribute('aria-valuenow', (await graph.getAttribute('aria-valuemin'))!);
+  await graph.dispatchEvent('pointercancel', { pointerId: 1 });
+  await move(0.75);
+  await page.mouse.up();
+  await expect(graph).toHaveAttribute('aria-valuenow', (await graph.getAttribute('aria-valuemin'))!);
+  await expect(page.locator('.side-lineup button')).toHaveCount(10);
+  for (const player of await page.locator('.side-lineup button').all()) {
+    await player.press('Enter');
+    await expect(player).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.player-telemetry-card')).toBeVisible();
+    const token = page.locator('.player-token[aria-pressed="true"]');
+    await expect(token).toHaveAttribute('data-selected', 'true');
+    await expect(page.locator('.inspected-token')).toHaveAttribute('transform', (await token.getAttribute('transform'))!);
+  }
+  const selected = page.locator('.player-token[aria-pressed="true"]');
+  await selected.press('Enter');
+  await expect(page.locator('.player-telemetry-card')).toHaveCount(0);
+  await expect(page.locator('.inspected-token')).toHaveCount(0);
+  expect(issues).toEqual([]);
+});
+
+test('offers touch inspection and deliberate playback with reduced motion', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce', baseURL: 'http://127.0.0.1:5181' });
+  const issues = collectBrowserIssues(page);
+  await openFilmRoom(page);
+  await expect(page.getByRole('button', { name: 'Play 60s Break' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: /^End \d\d:/ })).toBeInViewport({ ratio: 1 });
+  await page.getByTitle('Jump to inflection start').tap();
+  await page.locator('.player-picker').selectOption({ index: 2 });
+  await expect(page.locator('.player-telemetry-card')).toBeVisible();
+  await page.getByRole('button', { name: '+5s', exact: true }).tap();
+  await expect(page.locator('.clock-readout')).toHaveText('31:05');
+  await page.getByRole('button', { name: 'Filters' }).tap();
+  await page.getByRole('button', { name: 'Lead Flips' }).tap();
+  await expect(page.locator('.lead-flips-filter')).toHaveAttribute('aria-pressed', 'true');
+  expect(issues).toEqual([]);
+  await page.close();
+});

@@ -9,6 +9,7 @@ import { loadTapeRoomPack } from './data/loader';
 import { pickTopLiftBreak } from './lib/breakLift';
 import { createCoachBrief } from './lib/coachBrief';
 import { getHomeProfile, getSeriesLocks } from './lib/draft';
+import { activeLeadChange, replayMoments } from './lib/replayVisuals';
 import {
   filterTurningPointClips,
   getFocusedClips,
@@ -19,6 +20,8 @@ import {
 import type { TapeRoomPack } from './types';
 
 type ActiveView = 'brief' | 'planner';
+const notice = 'Match data provided by GRID. Not endorsed by Riot Games.';
+const allowAutoplay = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const App: React.FC = () => {
   const [pack, setPack] = useState<TapeRoomPack | null>(null);
@@ -32,10 +35,12 @@ export const App: React.FC = () => {
   const [plannerTeamId, setPlannerTeamId] = useState<string>('');
   const [lockedChampions, setLockedChampions] = useState<string[]>([]);
   const [seriesGame, setSeriesGame] = useState(1);
+  const [seriesLength, setSeriesLength] = useState<3 | 5>(5);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [simulateLocks, setSimulateLocks] = useState(false);
 
   const [currentTime, setCurrentTime] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [isPlaying, setIsPlaying] = useState(allowAutoplay);
   const [speed, setSpeed] = useState<number>(1);
   const [showTrails, setShowTrails] = useState<boolean>(true);
   const [showNames, setShowNames] = useState<boolean>(true);
@@ -117,6 +122,10 @@ export const App: React.FC = () => {
     return selectFocusClip(focusedClips, plannerTeamId, selectedClipId);
   }, [focusedClips, plannerTeamId, selectedClipId]);
 
+  const moments = useMemo(() => activeClip ? replayMoments(activeClip) : undefined, [activeClip]);
+  const change = moments && activeLeadChange(moments.changes, currentTime);
+  const liveFlip = change ? `Flip → ${change.side === 'blue' ? 'Blue' : 'Red'}` : undefined;
+
   const coachBriefData = useMemo(() => {
     if (!pack) return null;
     const opponent = pack.teams.find((team) => team.teamId === plannerTeamId);
@@ -133,11 +142,14 @@ export const App: React.FC = () => {
       hasHomePool: !!home,
       plan,
       seriesGame,
+      seriesLength,
       lockedChampions,
-      licenseNotice: pack.licenseNotice,
+      licenseNotice: pack.licenseNotice.includes(notice)
+        ? pack.licenseNotice
+        : [notice, pack.licenseNotice.replace(/^Match data provided by GRID\.\s*/i, '').trim()].filter(Boolean).join(' '),
     });
     return { opponent, plan, brief, selfScout, locks };
-  }, [pack, plannerTeamId, activeClip, lockedChampions, seriesGame, simulateLocks]);
+  }, [pack, plannerTeamId, activeClip, lockedChampions, seriesGame, seriesLength, simulateLocks]);
 
   // Smooth 60fps replay clock loop
   useEffect(() => {
@@ -171,7 +183,7 @@ export const App: React.FC = () => {
     if (!clip || clip === activeClip) return;
     setSelectedClipId(clip.clipId);
     setCurrentTime(clip.startSec);
-    setIsPlaying(true);
+    setIsPlaying(allowAutoplay());
   };
 
   useEffect(() => {
@@ -184,6 +196,8 @@ export const App: React.FC = () => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         !activeClip ||
+        event.defaultPrevented ||
+        event.isComposing ||
         event.ctrlKey ||
         event.altKey ||
         event.metaKey ||
@@ -191,15 +205,14 @@ export const App: React.FC = () => {
       ) {
         return;
       }
-      if (
-        event.target instanceof Element &&
-        event.target.closest('input, select, textarea, button, summary, [role="button"], [role="slider"]')
-      ) {
-        return;
+      const space = event.key === ' ' || event.code === 'Space';
+      if (event.target instanceof Element) {
+        if (event.target.closest('input, select, textarea, [contenteditable], [role="textbox"], [role="slider"]')) return;
+        if (space && event.target.closest('button, summary, [role="button"]')) return;
       }
 
       const key = event.key.toLowerCase();
-      if (event.key === ' ' || event.code === 'Space') {
+      if (space) {
         event.preventDefault();
         setIsPlaying((playing) => !playing);
       } else if (event.key === 'ArrowLeft') {
@@ -265,7 +278,7 @@ export const App: React.FC = () => {
     setPlannerTeamId(teamId);
     setSelectedClipId(nextClip?.clipId ?? '');
     setCurrentTime(nextClip?.startSec ?? 0);
-    setIsPlaying(Boolean(nextClip));
+    setIsPlaying(Boolean(nextClip) && allowAutoplay());
     setView('brief');
   };
 
@@ -292,7 +305,7 @@ export const App: React.FC = () => {
         </label>
 
         <div className="header-focus-cue" aria-live="polite">
-          <span className="live-dot" />
+          <span>Profile high</span>
           <strong>{focusVulnerability?.short ?? activeClip?.breakLabel ?? 'No break profile'}</strong>
           {focusVulnerability?.liftPp !== undefined && (
             <span className={`lift-chip ${focusVulnerability.liftPp >= 0 ? 'positive' : 'negative'}`}>
@@ -301,7 +314,11 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        <div className="header-filters" aria-label="Tape filters">
+        <button type="button" className="filter-disclosure" aria-controls="tape-filters" aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen(!filtersOpen)}>
+          Filters{leadFlipsOnly || teamFilter !== 'ALL' || breakTypeFilter !== 'ALL' ? ' •' : ''}
+        </button>
+        <div id="tape-filters" className={`header-filters ${filtersOpen ? 'expanded' : ''}`} aria-label="Tape filters">
           <label className="header-filter">
             <span className="sr-only">Match filter</span>
             <select
@@ -336,7 +353,7 @@ export const App: React.FC = () => {
               {breakOptions.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
             </select>
           </label>
-          <span className="quick-filter-count mono" aria-live="polite">{focusedClips.length}</span>
+          <span className="quick-filter-count mono" aria-live="polite">{focusedClips.length} {focusedClips.length === 1 ? 'cut' : 'cuts'}</span>
         </div>
 
         {coachBriefData && <CoachBriefActions brief={coachBriefData.brief} />}
@@ -346,17 +363,20 @@ export const App: React.FC = () => {
         <section className="tape-column" aria-label="The Tape">
           <div className="stage-heading">
             <div>
-              <span className="eyebrow mono">THE TAPE</span>
+              <span className="eyebrow mono">FILM ROOM</span>
               <strong>{activeClip ? activeClip.headline : `${focusProfile?.name ?? 'Opponent'} · no matching tape`}</strong>
             </div>
             <span className="stage-cut mono">
-              {activeClip ? `${formatClock(activeClip.inflectionSec)} · ${formatGoldShort(activeClip.goldSwingBreaking)}` : '14m+ · 60 seconds'}
+              14m+ · 60s analysis
             </span>
           </div>
 
           {activeClip ? (
-            <section ref={stageRef} className="center-stage" aria-label="60-second tactical replay">
+            <section ref={stageRef} className="center-stage" data-flip={change?.side} aria-label="60-second tactical replay">
               <RiftCanvas
+                key={activeClip.clipId}
+                liveFlip={liveFlip}
+                moments={moments}
                 clip={activeClip}
                 currentTime={currentTime}
                 showTrails={showTrails}
@@ -367,6 +387,8 @@ export const App: React.FC = () => {
                 onToggleZones={() => setShowZones((value) => !value)}
               />
               <GoldScrubber
+                key={`plot-${activeClip.clipId}`}
+                moments={moments}
                 clip={activeClip}
                 currentTime={currentTime}
                 isPlaying={isPlaying}
@@ -393,7 +415,7 @@ export const App: React.FC = () => {
           <section className="tape-reel" aria-label="Opponent turning-point tape">
             <div className="tape-reel-heading">
               <span className="eyebrow mono">CUTS · {focusedClips.length}</span>
-              <span className="reel-hint mono">Select a cut · J/K to move</span>
+              <span className="reel-hint mono">J/K</span>
             </div>
             {focusedClips.length > 0 ? (
               <div className="reel-list">
@@ -435,6 +457,7 @@ export const App: React.FC = () => {
                 </button>
               </div>
             )}
+            <span className="shortcut-guide mono">Space Play · ←/→ ±5s · B Break</span>
           </section>
         </section>
 
@@ -468,6 +491,7 @@ export const App: React.FC = () => {
             {view === 'brief' ? (
               activeClip && coachBriefData ? (
                 <BreakDiagnosis
+                  liveFlip={liveFlip}
                   clip={activeClip}
                   selfScout={coachBriefData.selfScout}
                   breakingProfile={focusProfile}
@@ -497,6 +521,11 @@ export const App: React.FC = () => {
                 }}
                 lockedChampions={lockedChampions}
                 seriesGame={seriesGame}
+                seriesLength={seriesLength}
+                onSeriesLengthChange={(length) => {
+                  setSeriesLength(length);
+                  setSeriesGame((game) => Math.min(game, length));
+                }}
                 plan={coachBriefData.plan}
                 linkedFilmContext={getLinkedFilmContext(activeClip ?? undefined, plannerTeamId)}
                 onBackToLinkedClip={() => {
@@ -519,9 +548,14 @@ export const App: React.FC = () => {
       <footer className="footer-bar">
         <span className="footer-metrics mono">
           {pack.summary.seriesParsed} series · {pack.summary.validGames} valid games · {pack.summary.totalTurningPoints} 14m+ breaks ·
-          {' '}Role verification {pack.summary.roleVerification.firstScuttleByJunglerPct}% · LCS Top-2 {pack.summary.backtest.teamTop2MatchPct}%
+          {' '}LCS Top-2 {pack.summary.backtest.teamTop2MatchPct}% vs baseline {pack.summary.backtest.globalTop2BaselinePct}%
         </span>
-        <span className="license-notice">{pack.licenseNotice}</span>
+        <span className="license-notice">{notice}</span>
+        <details className="source-note">
+          <summary>Data notes</summary>
+          <p>{pack.licenseNotice} First scuttle by jungler: {pack.summary.roleVerification.firstScuttleByJunglerPct}%.
+            {' '}Backtest: {pack.summary.backtest.evaluatedPlayoffBreaks} playoff breaks. Descriptive, not a win prediction.</p>
+        </details>
       </footer>
     </div>
   );

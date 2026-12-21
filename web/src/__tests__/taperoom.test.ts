@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { BreakDiagnosis } from '../components/BreakDiagnosis';
 import { CoachBriefActions } from '../components/CoachBriefActions';
 import { FearlessPlanner } from '../components/FearlessPlanner';
+import { GoldScrubber } from '../components/GoldScrubber';
 import { RiftCanvas } from '../components/RiftCanvas';
 import {
   MAP_SIZE,
@@ -34,6 +35,7 @@ import {
   selectFocusClip,
   shouldResetChampionLocks,
 } from '../lib/filmRoom';
+import { activeLeadChange, findGoldZeroCrossings, findLeadChanges, replayMoments, timelineXAt, trailStrengthAt } from '../lib/replayVisuals';
 import type { FearlessPlanResult } from '../data/interpolation';
 import type { BreakBreakdown, ClipFrame, TeamProfile, TurningPointClip } from '../types';
 
@@ -201,6 +203,7 @@ describe('TapeRoom 2D replay interpolation & Fearless counter math', () => {
     ];
     const trails = getPlayerTrails(frames, 105, 14);
     expect(trails.get('p1')?.points.length).toBe(1);
+    expect(trails.get('p1')?.points[0].t).toBe(105);
     expect(formatClock(1628)).toBe('27:08');
     expect(formatGoldShort(-4230)).toBe('-4.2kG');
   });
@@ -257,6 +260,115 @@ describe('TapeRoom 2D replay interpolation & Fearless counter math', () => {
     expect(plan.c9PicksByRole.MID.champions.map((c) => c.champion)).toEqual(['Syndra']);
     expect(plan.lockedCount).toBe(1);
     expect(plan.deniedOpponentPicks).toBe(8);
+  });
+});
+
+describe('replay visual calculations', () => {
+  const goldFrame = (t: number, diff: number): ClipFrame => ({
+    t, bg: 10000 + diff, rg: 10000, bv: null, rv: null, bf: null, rf: null, p: [],
+  });
+
+  it('finds interpolated and exact gold zeroes without duplicating a zero plateau', () => {
+    expect(findGoldZeroCrossings([
+      goldFrame(0, -1000),
+      goldFrame(4, 1000),
+      goldFrame(8, 0),
+      goldFrame(9, 0),
+      goldFrame(10, -500),
+    ])).toEqual([2, 8]);
+  });
+
+  it('does not fabricate a gold flip for a clip that stays on one side', () => {
+    expect(findGoldZeroCrossings([goldFrame(0, -1000), goldFrame(5, -250), goldFrame(10, -50)])).toEqual([]);
+  });
+
+  it('projects replay time into the padded chart and clamps both ends', () => {
+    expect(timelineXAt(5, 0, 10, 1000, 12)).toBe(500);
+    expect(timelineXAt(-5, 0, 10, 1000, 12)).toBe(12);
+    expect(timelineXAt(15, 0, 10, 1000, 12)).toBe(988);
+    expect(timelineXAt(5, 0, 0, 1000, 12)).toBe(500);
+  });
+
+  it('fades trail samples by replay age and excludes future or expired points', () => {
+    expect(trailStrengthAt(100, 100, 14)).toBe(1);
+    expect(trailStrengthAt(107, 114, 14)).toBeCloseTo(0.5);
+    expect(trailStrengthAt(100, 114, 14)).toBe(0);
+    expect(trailStrengthAt(101, 100, 14)).toBe(0);
+    expect(trailStrengthAt(100, 101, 0)).toBe(0);
+  });
+
+  it('starts a new trail after a player disappears or is dead', () => {
+    const makePlayerFrame = (t: number, players: ClipFrame['p']): ClipFrame => ({
+      t, bg: 10000, rg: 10000, bv: null, rv: null, bf: null, rf: null, p: players,
+    });
+    const frames = [
+      makePlayerFrame(1000, [['p1', 'b', 4000, 8000, 1, 0, 0]]),
+      makePlayerFrame(1002, []),
+      makePlayerFrame(1004, [['p1', 'b', 4200, 8100, 1, 0, 0]]),
+      makePlayerFrame(1006, [['p1', 'b', 4300, 8200, 0, 0, 1]]),
+      makePlayerFrame(1008, [['p1', 'b', 4400, 8300, 1, 1, 1]]),
+    ];
+
+    expect(getPlayerTrails(frames, 1004).get('p1')?.points.map((point) => point.t)).toEqual([1004]);
+    expect(getPlayerTrails(frames, 1008).get('p1')?.points.map((point) => point.t)).toEqual([1008]);
+  });
+
+  it.each([[-709, 'red', '+709G'], [415, 'blue', '+415G'], [0, 'even', '0G']])(
+    'reports one leader-relative amount for a difference of %i', (diff, side, amount) => {
+      const clip = makeUiClip();
+      const markup = renderToStaticMarkup(createElement(GoldScrubber, {
+        clip: { ...clip, frames: [goldFrame(clip.startSec, diff)] },
+        currentTime: clip.startSec, isPlaying: false, speed: 1,
+        onSeek: () => undefined, onTogglePlay: () => undefined, onCycleSpeed: () => undefined, onStep: () => undefined,
+      }));
+      expect(markup.includes(`Current ${side} gold lead ${amount}`)).toBe(true);
+    },
+  );
+
+  it('distinguishes touching zero, leaving a tie, and interpolated transfers on reverse seek', () => {
+    const frames = [0, 100, 0, 100, 0, 0, -100, 300, 0].map((diff, i) => goldFrame(1800 + i, diff));
+    const changes = findLeadChanges(frames);
+    expect(changes).toEqual([{ time: 1805, side: 'red' }, { time: 1806.25, side: 'blue' }]);
+    expect(activeLeadChange(changes, 1806.25)?.side).toBe('blue');
+    expect(activeLeadChange(changes, 1805.5)?.side).toBe('red');
+    expect(activeLeadChange(changes, 1804.9)).toBeUndefined();
+    expect(activeLeadChange(changes, 1808.75)).toBeUndefined();
+    expect(replayMoments({ ...makeUiClip(), frames, leadFlip: false }).changes).toEqual([]);
+    expect(findLeadChanges([])).toEqual([]);
+  });
+
+  it('retains different simultaneous beats but drops duplicates and unsupported setup seeks', () => {
+    const clip = makeUiClip();
+    const event = { ...clip.events[0], t: clip.inflectionSec };
+    const { beats } = replayMoments({ ...clip, events: [event, event, { ...event, t: clip.endSec + 1 }] });
+    expect(beats.map(({ label }) => label)).toEqual(['Setup −15s', 'Break', 'Baron', 'End']);
+    expect(beats[0].time).toBe(1810);
+    expect(beats[1].time).toBe(beats[2].time);
+    for (const partial of [{ startSec: 1811 }, { geoMeta: { ...clip.geoMeta, blueSetupCount: undefined } }]) {
+      expect(replayMoments({ ...clip, ...partial }).beats.some(({ label }) => label.startsWith('Setup'))).toBe(false);
+    }
+  });
+
+  it('keeps actual zero-crossing, inflection, and objective markers distinct', () => {
+    const clip = makeUiClip();
+    const crossingClip = {
+      ...clip,
+      frames: [goldFrame(1800, -1000), goldFrame(1810, 1000), goldFrame(1820, 0), goldFrame(1830, 0), goldFrame(1840, -500)],
+    };
+    const markup = renderToStaticMarkup(createElement(GoldScrubber, {
+      clip: crossingClip, currentTime: 1830, isPlaying: false, speed: 1,
+      onSeek: () => undefined, onTogglePlay: () => undefined, onCycleSpeed: () => undefined, onStep: () => undefined,
+    }));
+
+    expect(markup.match(/class="gold-zero-crossing"/g)).toHaveLength(2);
+    expect(markup).toContain('class="inflection-marker"');
+    expect(markup).toContain('class="objective-pin"');
+
+    const noFlipMarkup = renderToStaticMarkup(createElement(GoldScrubber, {
+      clip, currentTime: clip.startSec, isPlaying: false, speed: 1,
+      onSeek: () => undefined, onTogglePlay: () => undefined, onCycleSpeed: () => undefined, onStep: () => undefined,
+    }));
+    expect(noFlipMarkup).not.toContain('gold-zero-crossing');
   });
 });
 
@@ -690,6 +802,26 @@ describe('editorial studio rendering', () => {
     expect(markup).toContain('Syndra');
   });
 
+  it('limits the Bo3 planner and brief to three games and leaves missing samples unknown', () => {
+    const markup = renderToStaticMarkup(createElement(FearlessPlanner, {
+      ...simulationOff, teams: [opponent, c9Profile], clips: [clip], selectedTeamId: opponent.teamId,
+      plan, seriesLength: 3, seriesGame: 3, lockedChampions: [], onWatchClip: () => undefined,
+      onLockedChampionsChange: () => undefined, onSeriesGameChange: () => undefined,
+      linkedFilmContext: getLinkedFilmContext(clip, opponent.teamId),
+    }));
+    expect(markup).toContain('G3');
+    expect(markup).not.toContain('G4');
+    expect(markup).not.toContain('G5');
+    expect(markup).toContain(clip.draftAction);
+    const { markdown } = createCoachBrief({
+      opponent: { ...opponent, pitBreakSample: undefined }, clip, plan, seriesGame: 3, seriesLength: 3,
+      lockedChampions: ['Azir'], licenseNotice: 'GRID',
+    });
+    expect(markdown).toContain('Game 3 of 3 (Bo3)');
+    expect(markdown).toContain('n=—');
+    expect(markdown).not.toContain('n=0');
+  });
+
   it('names both brief actions in the command row', () => {
     const brief = createCoachBrief({ opponent, clip, plan, seriesGame: 1, lockedChampions: [], licenseNotice: 'GRID' });
     const markup = renderToStaticMarkup(createElement(CoachBriefActions, { brief }));
@@ -732,8 +864,28 @@ describe('editorial studio rendering', () => {
     expect(stageMarkup).toContain('VISION');
     expect(stageMarkup).toContain('FWD');
     expect(stageMarkup).toContain('BARON PIT');
+    expect(stageMarkup).toContain('class="terrain-canopy"');
+    expect(stageMarkup).toContain('class="role-glyph role-mid"');
     expect(stageMarkup).toContain('class="champion-label"');
     expect(stageMarkup).toContain('SETUP −25s');
+  });
+
+  it('shows pit presence only at the -15s setup time and restores event state when scrubbing backward', () => {
+    const renderStage = (currentTime: number) => renderToStaticMarkup(createElement(RiftCanvas, {
+      clip, currentTime, showTrails: true, showNames: false, showZones: true,
+      onToggleTrails: () => undefined, onToggleNames: () => undefined, onToggleZones: () => undefined,
+    }));
+
+    const setupMarkup = renderStage(clip.inflectionSec - 15);
+    expect(setupMarkup).toContain('class="setup-callout"');
+    expect(setupMarkup).toContain('2v1 @ -15s');
+    expect(renderStage(clip.startSec)).not.toContain('class="setup-callout"');
+
+    const afterCapture = renderStage(1830);
+    const beforeCapture = renderStage(1829.4);
+    expect(afterCapture).toContain('class="match-event"');
+    expect(beforeCapture).not.toContain('class="match-event"');
+    expect(renderStage(1830)).toBe(afterCapture);
   });
 
   it('keeps all player controls when labels collide and prioritizes a single Elder event', () => {

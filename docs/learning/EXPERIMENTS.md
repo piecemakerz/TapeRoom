@@ -40,9 +40,9 @@
 
 ---
 
-## X03 — 1주차 말 외부 2인 5분 냉정 테스트 (L01 강제 게이트 · 미수집/보류)
+## X03 — Optional external cold test (uncollected)
 
-- **관련 D ID / 설계일 / 상태:** D01, L01 / 2026-12-20 KST / **미수집 (솔로 참여 제약으로 보류 — AI·본인 점검과 혼합 금지)**
+- **Status (2026-12-20 KST, D01 → D06):** No independent feedback collected. This research is optional; neither participation nor a passing result is required for UI work or submission. Keep AI and self-review separate from participant evidence.
 - **원래 계획:** LoL/e스포츠 또는 개발 배경의 독립 외부인 2명 이상에게 긴 설명 없이 1문장 훅 + 2D 전술 리플레이 프로토타입을 보여주고 10초 이해 여부·불편 지점·기억에 남는 차이를 원문 기록.
 - **2026-12-20 상태 갱신:** 솔로 참여 환경에서 독립 외부인 테스트 협조가 어려워 `미수집`으로 정직하게 유지한다. 본 항목을 AI 리뷰나 본인 점검으로 대체해 통과로 표기하지 않으며, 회고 시에도 독립 외부인 피드백 `0명(미수집)`으로 명시한다. 대신 외부 객관성을 보완하기 위해 X04(실제 LCS VOD 교차 대조 + 무음/Squint/시크릿 창 점검)를 신설한다.
 

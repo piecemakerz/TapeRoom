@@ -14,7 +14,7 @@
 | 제출 설명·영상·라이브 데모·공개 URL | 미동결 |
 | 로그인 없는 접근·새 환경 실행 결과 | 미동결 |
 | 당시 예상 강점·취약점·기대 결과 | 미동결 |
-| 실사용자·독립 검증 증거 | 미동결 (X03 외부 2인 5분 테스트 결과 기입) |
+| Independent user evidence | Not frozen. Record any feedback available at submission, or state that none was collected. |
 
 결과를 본 뒤 제출 당시 기대를 새로 만들지 않습니다.
 
@@ -44,7 +44,7 @@
 
 | 가설 | 지지 또는 반박할 증거 | 현재 판정 |
 | --- | --- | --- |
-| 문제의 필요성을 크게 추정했다 | X03 외부 2인 반응 및 심사 피드백 | 미검증 |
+| Overestimated demand | Judge feedback and any available independent user observations | Unverified |
 | 수동 준비·온보딩 비용을 작게 추정했다 | Zero-Input 실행 단계 및 데모 즉시성 | 미검증 |
 | 기술 검증을 제품 가치의 충분한 근거로 취급했다 | X02 외부 타당성 검증 vs 심사 반응 | 미검증 |
 | 데모에서 차별점과 효과를 전달하지 못했다 | D-5 Squint Test, D-2 동결, 3분 미만 영상 | 미검증 |

@@ -14,6 +14,8 @@
     "preview": "npm --prefix web run preview",
     "typecheck": "npm --prefix web run typecheck",
     "test:web": "npm --prefix web run test",
+    "test:e2e:install": "npm --prefix web run test:e2e:install",
+    "test:e2e": "npm --prefix web run test:e2e",
     "test": "npm run test:py && npm run test:web",
     "verify": "npm run check:data && npm run test:py && npm run typecheck && npm run test:web && npm run build"
   }

@@ -1,10 +1,12 @@
 import React, { useId, useMemo, useRef } from 'react';
-import { formatClock, formatGoldShort } from '../data/interpolation';
-import { dedupeObjectiveEvents, getObjectiveSeekTime, getTimelineSeekTime } from '../lib/filmRoom';
+import { formatClock, formatGoldShort, interpolateFrame } from '../data/interpolation';
+import { getObjectiveSeekTime, getTimelineSeekTime } from '../lib/filmRoom';
+import { activeLeadChange, findGoldZeroCrossings, replayMoments, timelineXAt } from '../lib/replayVisuals';
 import type { TurningPointClip } from '../types';
 
 interface GoldScrubberProps {
   clip: TurningPointClip;
+  moments?: ReturnType<typeof replayMoments>;
   currentTime: number;
   isPlaying: boolean;
   speed: number;
@@ -16,6 +18,7 @@ interface GoldScrubberProps {
 
 export const GoldScrubber: React.FC<GoldScrubberProps> = ({
   clip,
+  moments,
   currentTime,
   isPlaying,
   speed,
@@ -29,15 +32,19 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
   const height = 96;
   const padX = 12;
   const padY = 12;
-  const span = Math.max(1, clip.endSec - clip.startSec);
   const isDragging = useRef(false);
-  const objectiveEvents = useMemo(() => dedupeObjectiveEvents(clip.events), [clip.events]);
+  const { events: objectiveEvents, changes, beats } = useMemo(() => moments ?? replayMoments(clip), [moments, clip]);
+  const liveChange = activeLeadChange(changes, currentTime);
+  const zeroCrossings = useMemo(
+    () => findGoldZeroCrossings(clip.frames).filter((time) => time >= clip.startSec && time <= clip.endSec),
+    [clip.frames, clip.startSec, clip.endSec],
+  );
 
-  const { pathD, areaD, maxAbs, inflectionX } = useMemo(() => {
+  const { pathD, areaD, maxAbs } = useMemo(() => {
     const diffs = clip.frames.map((f) => f.bg - f.rg);
     const maxA = Math.max(2500, ...diffs.map((d) => Math.abs(d)));
     const pts = clip.frames.map((f) => {
-      const x = padX + ((f.t - clip.startSec) / span) * (width - padX * 2);
+      const x = timelineXAt(f.t, clip.startSec, clip.endSec, width, padX);
       const diff = f.bg - f.rg;
       const y = height / 2 - (diff / maxA) * (height / 2 - padY);
       return { x, y };
@@ -48,17 +55,17 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
     const area = pts.length > 0
       ? `M ${pts[0].x.toFixed(1)},${(height / 2).toFixed(1)} L ${pts.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' L ')} L ${pts[pts.length - 1].x.toFixed(1)},${(height / 2).toFixed(1)} Z`
       : '';
-    const infX = Math.max(
-      padX,
-      Math.min(width - padX, padX + ((clip.inflectionSec - clip.startSec) / span) * (width - padX * 2)),
-    );
-    return { pathD: d, areaD: area, maxAbs: maxA, inflectionX: infX };
-  }, [clip.frames, clip.startSec, clip.inflectionSec, span]);
+    return { pathD: d, areaD: area, maxAbs: maxA };
+  }, [clip.frames, clip.startSec, clip.endSec]);
 
-  const cursorX = Math.max(
-    padX,
-    Math.min(width - padX, padX + ((currentTime - clip.startSec) / span) * (width - padX * 2)),
-  );
+  const currentState = useMemo(() => interpolateFrame(clip.frames, currentTime), [clip.frames, currentTime]);
+  const currentDiff = currentState.goldDiffBlue;
+  const currentY = height / 2 - (currentDiff / maxAbs) * (height / 2 - padY);
+  const cursorX = timelineXAt(currentTime, clip.startSec, clip.endSec, width, padX);
+  const inflectionX = timelineXAt(clip.inflectionSec, clip.startSec, clip.endSec, width, padX);
+  const currentSide = currentDiff > 0 ? 'blue' : currentDiff < 0 ? 'red' : 'even';
+  const currentLead = currentDiff > 0 ? 'BLUE' : currentDiff < 0 ? 'RED' : 'EVEN';
+  const currentAmount = formatGoldShort(Math.abs(currentDiff));
 
   const seekFromPointer = (event: { currentTarget: SVGSVGElement; clientX: number }) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -83,32 +90,35 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
           <button type="button" className="btn-ghost mono" onClick={onCycleSpeed}>
             {speed}x
           </button>
-          <button
-            type="button"
-            className="btn-ghost mono"
-            onClick={() => onSeek(clip.inflectionSec)}
-            title="Jump to inflection start"
-          >
-            Jump to Break ({formatClock(clip.inflectionSec)})
-          </button>
+          <button type="button" className="btn-ghost mono" onClick={() => onSeek(clip.startSec)} aria-label="Restart tape">↺</button>
         </div>
 
-        <div className="scrubber-legend mono">
-          <span className="legend-blue">▲ Blue Lead ({formatGoldShort(maxAbs)})</span>
-          <span className="legend-red">▼ Red Lead</span>
+        <div className="gold-current-readout mono" aria-label={`Current ${currentLead.toLowerCase()} gold lead ${currentAmount}`}>
+          <strong className={currentSide}>{currentLead} {currentAmount}</strong>
+          <span>Gold lead · {changes.length} {changes.length === 1 ? 'flip' : 'flips'}</span>
         </div>
       </div>
+
+      <nav className="film-beats" aria-label="Seek to replay evidence">
+        {beats.map(({ label, time }) => (
+          <button key={`${label}-${time}`} type="button" onClick={() => onSeek(time)}
+            aria-label={`${label} ${formatClock(time)}`}
+            title={label === 'Break' ? 'Jump to inflection start' : `${label} · ${formatClock(time)}`}
+            aria-current={Math.abs(currentTime - time) < 0.01 || (label.startsWith('Flip') && liveChange?.time === time) ? 'time' : undefined}>
+            {label.startsWith('Flip ') ? <><span className="beat-prefix">Flip </span>{label.slice(5)}</>
+              : label === 'Setup −15s' ? <><span className="beat-prefix">Setup </span>−15s</> : label}
+            {' '}<span className="mono">{formatClock(time)}</span>
+          </button>
+        ))}
+      </nav>
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
         className="gold-svg"
         tabIndex={0}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) seekFromPointer(event);
-        }}
         onPointerDown={(event) => {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || !event.isPrimary) return;
           isDragging.current = true;
           event.currentTarget.setPointerCapture(event.pointerId);
           seekFromPointer(event);
@@ -125,6 +135,7 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
           }
         }}
         onPointerCancel={() => { isDragging.current = false; }}
+        onLostPointerCapture={() => { isDragging.current = false; }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -140,33 +151,86 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
         aria-label="60-second gold swing timeline scrubber"
         aria-valuemin={clip.startSec}
         aria-valuemax={clip.endSec}
-        aria-valuenow={Math.round(currentTime)}
+        aria-valuenow={currentTime}
         aria-valuetext={formatClock(currentTime)}
       >
-        {/* Zero line */}
+        {/* Actual gold-difference baseline. */}
         <line
           x1={padX}
           y1={height / 2}
           x2={width - padX}
           y2={height / 2}
-          stroke="rgba(148,163,184,0.28)"
-          strokeDasharray="4 4"
+          className="gold-zero-line"
         />
 
-        {/* Inflection start marker */}
-        <line
-          x1={inflectionX}
-          y1={6}
-          x2={inflectionX}
-          y2={height - 6}
-          stroke="#F59E0B"
-          strokeWidth="1.5"
-          strokeDasharray="3 3"
+        <defs>
+          <linearGradient id={`${clipPrefix}-blue-area`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#00AEEF" stopOpacity="0.75" />
+            <stop offset="100%" stopColor="#00AEEF" stopOpacity="0.09" />
+          </linearGradient>
+          <linearGradient id={`${clipPrefix}-red-area`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#F43F5E" stopOpacity="0.09" />
+            <stop offset="100%" stopColor="#F43F5E" stopOpacity="0.75" />
+          </linearGradient>
+          <clipPath id={`${clipPrefix}-blue-lead`}>
+            <rect x="0" y="0" width={width} height={height / 2} />
+          </clipPath>
+          <clipPath id={`${clipPrefix}-red-lead`}>
+            <rect x="0" y={height / 2} width={width} height={height / 2} />
+          </clipPath>
+        </defs>
+
+        {/* Gold curve and lead areas are independently clipped at the zero line. */}
+        <path
+          d={areaD}
+          fill={`url(#${clipPrefix}-blue-area)`}
+          clipPath={`url(#${clipPrefix}-blue-lead)`}
+          pointerEvents="none"
         />
+        <path
+          d={areaD}
+          fill={`url(#${clipPrefix}-red-area)`}
+          clipPath={`url(#${clipPrefix}-red-lead)`}
+          pointerEvents="none"
+        />
+        <path
+          d={pathD}
+          fill="none"
+          stroke="#53D7F5"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+          clipPath={`url(#${clipPrefix}-blue-lead)`}
+          pointerEvents="none"
+        />
+        <path
+          d={pathD}
+          fill="none"
+          stroke="#FF8194"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+          clipPath={`url(#${clipPrefix}-red-lead)`}
+          pointerEvents="none"
+        />
+
+        <g className="inflection-marker" aria-label={`Analytical inflection at ${formatClock(clip.inflectionSec)}`}>
+          <line x1={inflectionX} y1={7} x2={inflectionX} y2={height - 7} />
+          <path d={`M ${inflectionX - 4} 8 L ${inflectionX + 4} 8 L ${inflectionX} 14 Z`} />
+        </g>
+
+        {zeroCrossings.map((time) => {
+          const x = timelineXAt(time, clip.startSec, clip.endSec, width, padX);
+          return (
+            <g key={`zero-${time}`} className="gold-zero-crossing" aria-label={`Gold reaches zero at ${formatClock(time)}`}>
+              <circle cx={x} cy={height / 2} r="7" />
+              <path d={`M ${x} ${height / 2 - 4} L ${x + 4} ${height / 2} L ${x} ${height / 2 + 4} L ${x - 4} ${height / 2} Z`} />
+              <title>{`Gold reaches zero at ${formatClock(time)}`}</title>
+            </g>
+          );
+        })}
 
         {/* Event markers */}
         {objectiveEvents.map((ev, i) => {
-          const ex = padX + ((ev.t - clip.startSec) / span) * (width - padX * 2);
+          const ex = timelineXAt(ev.t, clip.startSec, clip.endSec, width, padX);
           const isObj = ev.kind !== 'KILL';
           const label = `${formatClock(ev.t)} ${ev.kind} (${ev.actorName})`;
           if (['BARON', 'ELDER_DRAGON', 'DRAGON', 'TOWER'].includes(ev.kind)) {
@@ -217,59 +281,16 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
           );
         })}
 
-        <defs>
-          <linearGradient id={`${clipPrefix}-blue-area`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.24" />
-            <stop offset="100%" stopColor="#22D3EE" stopOpacity="0.025" />
-          </linearGradient>
-          <linearGradient id={`${clipPrefix}-red-area`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#FB7185" stopOpacity="0.025" />
-            <stop offset="100%" stopColor="#FB7185" stopOpacity="0.24" />
-          </linearGradient>
-          <clipPath id={`${clipPrefix}-blue-lead`}>
-            <rect x="0" y="0" width={width} height={height / 2} />
-          </clipPath>
-          <clipPath id={`${clipPrefix}-red-lead`}>
-            <rect x="0" y={height / 2} width={width} height={height / 2} />
-          </clipPath>
-        </defs>
-
-        {/* Gold curve and lead areas are independently clipped at the zero line. */}
-        <path
-          d={areaD}
-          fill={`url(#${clipPrefix}-blue-area)`}
-          clipPath={`url(#${clipPrefix}-blue-lead)`}
-          pointerEvents="none"
-        />
-        <path
-          d={areaD}
-          fill={`url(#${clipPrefix}-red-area)`}
-          clipPath={`url(#${clipPrefix}-red-lead)`}
-          pointerEvents="none"
-        />
-        <path
-          d={pathD}
-          fill="none"
-          stroke="#22D3EE"
-          strokeWidth="2.7"
-          strokeLinejoin="round"
-          clipPath={`url(#${clipPrefix}-blue-lead)`}
-          pointerEvents="none"
-        />
-        <path
-          d={pathD}
-          fill="none"
-          stroke="#FB7185"
-          strokeWidth="2.7"
-          strokeLinejoin="round"
-          clipPath={`url(#${clipPrefix}-red-lead)`}
-          pointerEvents="none"
-        />
-
-        {/* Playhead */}
-        <line x1={cursorX} y1={2} x2={cursorX} y2={height - 2} stroke="#F8FAFC" strokeWidth="2" />
-        <circle cx={cursorX} cy={height / 2} r="4" fill="#F8FAFC" />
+        {/* Current playback position and its interpolated gold value. */}
+        <line x1={cursorX} y1={2} x2={cursorX} y2={height - 2} className="gold-playhead" />
+        <circle cx={cursorX} cy={currentY} r="7" className={`gold-current-point ${currentSide}`} />
       </svg>
+
+      <div className="gold-time-axis mono" aria-hidden="true">
+        <span>{formatClock(clip.startSec)}</span>
+        <span><span className="legend-blue">▲ Blue</span> · zero · <span className="legend-red">▼ Red</span>　 <span className="axis-inflection">┆ Break</span></span>
+        <span>{formatClock(clip.endSec)}</span>
+      </div>
 
       <input
         type="range"
@@ -281,7 +302,6 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
         onChange={(e) => onSeek(Number(e.target.value))}
         aria-label="Scrub replay time"
       />
-      <div className="scrubber-footer mono">Space Play · ←/→ ±5s · J/K Clip · B Break</div>
     </div>
   );
 };

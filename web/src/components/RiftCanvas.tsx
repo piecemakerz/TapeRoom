@@ -9,12 +9,15 @@ import {
   interpolateFrame,
   projectRift,
 } from '../data/interpolation';
-import { buildPlayerTelemetry, getLiveTelemetrySummary, getRecentPlayerTrail } from '../lib/riftTelemetry';
-import { dedupeObjectiveEvents } from '../lib/filmRoom';
+import { buildPlayerTelemetry, getLiveTelemetrySummary } from '../lib/riftTelemetry';
+import { replayMoments, trailStrengthAt } from '../lib/replayVisuals';
+import { TacticalTerrain } from './TacticalTerrain';
 import type { TurningPointClip } from '../types';
 
 interface RiftCanvasProps {
   clip: TurningPointClip;
+  liveFlip?: string;
+  moments?: ReturnType<typeof replayMoments>;
   currentTime: number;
   showTrails: boolean;
   showNames: boolean;
@@ -24,16 +27,25 @@ interface RiftCanvasProps {
   onToggleZones: () => void;
 }
 
-const ROLE_CHAR: Record<string, string> = {
-  TOP: 'T',
-  JGL: 'J',
-  MID: 'M',
-  BOT: 'B',
-  SUP: 'S',
+const ROLE_PATH: Record<string, string> = {
+  TOP: 'M 0 -6 L 5 -1 L 3 5 L -3 5 L -5 -1 Z',
+  JGL: 'M -5 -4 L -1 0 L -5 4 M 5 -4 L 1 0 L 5 4 M -1 0 H 1',
+  MID: 'M 0 -5 L 5 4 H -5 Z',
+  BOT: 'M -5 -3 H 2 L 5 0 L 2 3 H -5 M -1 0 H 4',
+  SUP: 'M 0 -5 L 4 -3 V 1 Q 3 4 0 5 Q -3 4 -4 1 V -3 Z',
 };
+
+const RoleGlyph: React.FC<{ role?: string }> = ({ role }) => (
+  <path
+    className={`role-glyph role-${role?.toLowerCase() ?? 'unknown'}`}
+    d={ROLE_PATH[role ?? ''] ?? 'M -4 -4 L 4 4 M 4 -4 L -4 4'}
+  />
+);
 
 export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   clip,
+  liveFlip,
+  moments,
   currentTime,
   showTrails,
   showNames,
@@ -54,6 +66,10 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     () => new Map(clip.roster.map((p) => [p.id, p])),
     [clip.roster],
   );
+  const lineups = useMemo(() => {
+    const order = Object.keys(ROLE_PATH);
+    return [...clip.roster].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+  }, [clip.roster]);
 
   const state = useMemo(
     () => interpolateFrame(clip.frames, currentTime),
@@ -64,14 +80,13 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     () =>
       showTrails
         ? getPlayerTrails(clip.frames, currentTime, 14)
-        : new Map<string, { side: 'blue' | 'red'; points: { sx: number; sy: number }[] }>(),
+        : new Map<string, { side: 'blue' | 'red'; points: { sx: number; sy: number; t: number }[] }>(),
     [clip.frames, currentTime, showTrails],
   );
 
-  const activeEvents = useMemo(() => {
-    const raw = clip.events.filter((ev) => currentTime >= ev.t - 0.5 && currentTime <= ev.t + 5.0);
-    return dedupeObjectiveEvents(raw);
-  }, [clip.events, currentTime]);
+  const { events, setupTime } = useMemo(() => moments ?? replayMoments(clip), [moments, clip]);
+  const activeEvents = events.filter((ev) => currentTime >= ev.t && currentTime <= ev.t + 5);
+  const elder = activeEvents.some((ev) => ev.kind === 'ELDER_DRAGON');
 
   const baronPt = projectRift(BARON_COORDS.x, BARON_COORDS.y);
   const dragonPt = projectRift(DRAGON_COORDS.x, DRAGON_COORDS.y);
@@ -85,31 +100,24 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   const liveTelemetry = getLiveTelemetrySummary(state);
   const rotationPitPt = telemetry?.pit === 'BARON' ? baronPt : dragonPt;
   const activePlayerPt = activePlayer ? projectRift(activePlayer.x, activePlayer.y) : null;
-  const selectedTrail = useMemo(
-    () => (activePlayerId ? getRecentPlayerTrail(clip.frames, activePlayerId, currentTime) : []),
-    [clip.frames, currentTime, activePlayerId],
-  );
-  const hasPitSetup =
-    (focusPit === 'BARON' || focusPit === 'DRAGON') &&
-    clip.geoMeta.blueSetupCount !== undefined &&
-    clip.geoMeta.redSetupCount !== undefined;
-  const pitBadgePt = focusPit === 'BARON' ? baronPt : dragonPt;
-  const pitBadgeX = Math.max(72, Math.min(MAP_SIZE - 72, pitBadgePt.sx));
-  const pitBadgeY = Math.max(20, Math.min(MAP_SIZE - 18, pitBadgePt.sy + 94));
+  const showSetupCallout = setupTime != null && Math.abs(currentTime - setupTime) <= 2.5;
+  const togglePlayer = (id: string) => {
+    setHoveredPlayerId(null);
+    setSelectedPlayerId((current) => current === id ? null : id);
+  };
   const tokens = state.players.map((player) => ({ ...player, ...projectRift(player.x, player.y) }));
   const occupied = tokens.map(({ sx, sy }) => ({ x: sx, y: sy, w: 18, h: 18 }));
-  if (hasPitSetup) occupied.push({ x: pitBadgeX, y: pitBadgeY, w: 70, h: 16 });
-  if (showZones) {
-    occupied.push({ x: baronPt.sx, y: baronPt.sy - 22, w: 52, h: 11 });
-    occupied.push({ x: dragonPt.sx, y: dragonPt.sy + 24, w: 56, h: 11 });
-  }
-  if (activePlayerPt) {
-    occupied.push({
-      x: (activePlayerPt.sx + rotationPitPt.sx) / 2,
-      y: (activePlayerPt.sy + rotationPitPt.sy) / 2,
-      w: 32, h: 13,
-    });
-  }
+  const pitClear = (x: number, y: number) => !tokens.some((token) => Math.abs(token.sx - x) < 74 && Math.abs(token.sy - y) < 28);
+  occupied.push({ x: baronPt.sx, y: baronPt.sy - 24, w: 48, h: 10 });
+  occupied.push({ x: dragonPt.sx, y: dragonPt.sy + 26, w: 52, h: 10 });
+  const distanceLabel = activePlayerPt && {
+    x: (activePlayerPt.sx + rotationPitPt.sx) / 2,
+    y: (activePlayerPt.sy + rotationPitPt.sy) / 2,
+    w: 32, h: 13,
+  };
+  const showDistance = distanceLabel && !occupied.some((box) =>
+    Math.abs(box.x - distanceLabel.x) < box.w + distanceLabel.w && Math.abs(box.y - distanceLabel.y) < box.h + distanceLabel.h);
+  if (showDistance) occupied.push(distanceLabel);
   const eventLabels = activeEvents.map((event) => {
     const pt = projectRift(event.x, event.y);
     const text = event.kind === 'KILL' ? `KILL ${event.actorChamp || event.actorName}` : event.kind.replace('_', ' ');
@@ -142,9 +150,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
         </text>
       );
     }) : null;
-  const selectedTrailPath = selectedTrail
-    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.sx.toFixed(1)} ${point.sy.toFixed(1)}`)
-    .join(' ');
+  const idPrefix = React.useId().replace(/:/g, '');
 
   return (
     <div className="rift-stage">
@@ -158,15 +164,11 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
 
         <div className="hud-center">
           <div className={`phase-badge ${isPreRoll ? 'preroll' : 'live'}`}>
-            {isPreRoll ? `SETUP −${Math.ceil(clip.inflectionSec - currentTime)}s` : 'BREAK WINDOW'}
+            {liveFlip ?? (isPreRoll ? `SETUP −${Math.ceil(clip.inflectionSec - currentTime)}s` : 'BREAK WINDOW')}
           </div>
           <div className="clock-readout mono">{formatClock(currentTime)}</div>
-          <div
-            className={`diff-pill mono ${
-              state.goldDiffBlue > 250 ? 'blue' : state.goldDiffBlue < -250 ? 'red' : 'even'
-            }`}
-          >
-            {state.goldDiffBlue >= 0 ? 'BLUE ' : 'RED '}
+          <div className={`diff-pill mono ${state.goldDiffBlue > 0 ? 'blue' : state.goldDiffBlue < 0 ? 'red' : 'even'}`}>
+            {state.goldDiffBlue > 0 ? 'BLUE ' : state.goldDiffBlue < 0 ? 'RED ' : 'EVEN '}
             {formatGoldShort(Math.abs(state.goldDiffBlue))}
           </div>
         </div>
@@ -182,190 +184,67 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
         <span><strong>ALIVE</strong> {liveTelemetry.alive}</span>
         <span><strong>VISION</strong> {liveTelemetry.vision}</span>
         <span><strong>FWD</strong> {liveTelemetry.forward}</span>
+        {showSetupCallout && (
+          <span className="setup-callout" aria-label={`${clip.geoMeta.blueSetupCount} Blue versus ${clip.geoMeta.redSetupCount} Red at ${focusPit} pit, 15 seconds before the break`}>
+            {focusPit} · <span className="blue">●</span> {clip.geoMeta.blueSetupCount}v{clip.geoMeta.redSetupCount} @ -15s <span className="red">◆</span>
+          </span>
+        )}
       </div>
 
-      {/* 100% Original Tactical Vector Summoner's Rift */}
+      {/* Original schematic terrain with player telemetry projected from source coordinates. */}
       <div className="rift-svg-wrap">
+        {(['blue', 'red'] as const).map((side) => (
+          <div key={side} className={`side-lineup ${side}`} aria-label={`${side} players`}>
+            <span className="eyebrow mono">{side === 'blue' ? '● Blue' : '◆ Red'} · Inspect</span>
+            {lineups.filter((player) => player.side === side).map((player) => {
+              const token = tokens.find((item) => item.id === player.id);
+              return (
+                <button key={player.id} type="button" disabled={!token} aria-pressed={selectedPlayerId === player.id}
+                  aria-label={`${side} ${player.role} · ${player.name} · ${player.champion}`}
+                  data-active={activePlayerId === player.id} onClick={() => togglePlayer(player.id)}>
+                  <span className="mono">{player.role}</span>
+                  <strong>{player.champion}</strong>
+                  <small>{player.name}</small>
+                  {token && !token.alive && <span className="dead-player">Dead</span>}
+                </button>
+              );
+            })}
+          </div>
+        ))}
         <svg
           viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`}
           className="rift-svg"
           role="group"
           aria-label={`2D tactical replay of ${clip.blueTeam.name} vs ${clip.redTeam.name}`}
         >
-          <defs>
-            <radialGradient id="blueBaseGlow" cx="0%" cy="100%" r="42%">
-              <stop offset="0%" stopColor="#00AEEF" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#00AEEF" stopOpacity="0" />
-            </radialGradient>
-            <radialGradient id="redBaseGlow" cx="100%" cy="0%" r="42%">
-              <stop offset="0%" stopColor="#F43F5E" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#F43F5E" stopOpacity="0" />
-            </radialGradient>
-            <linearGradient id="riverGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#0EA5E9" stopOpacity="0.14" />
-              <stop offset="50%" stopColor="#0284C7" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0.14" />
-            </linearGradient>
-            <pattern id="tacGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-              <path
-                d="M 40 0 L 0 0 0 40"
-                fill="none"
-                stroke="rgba(148,163,184,0.06)"
-                strokeWidth="1"
-              />
-            </pattern>
-          </defs>
+          <TacticalTerrain idPrefix={idPrefix} />
 
-          {/* Base Obsidian Canvas & Tactical Grid */}
-          <rect width={MAP_SIZE} height={MAP_SIZE} fill="#080E1A" rx="14" />
-          <rect width={MAP_SIZE} height={MAP_SIZE} fill="url(#tacGrid)" rx="14" />
-          <rect width={MAP_SIZE} height={MAP_SIZE} fill="url(#blueBaseGlow)" rx="14" />
-          <rect width={MAP_SIZE} height={MAP_SIZE} fill="url(#redBaseGlow)" rx="14" />
-
-          {/* Jungle Wall Regions (Original Geometric Quadrants) */}
-          <g fill="#10231F" stroke="#284036" strokeWidth="1.2">
-            {/* Top-left Blue Jungle */}
-            <polygon points="88,210 185,112 245,250 112,355" />
-            {/* Bottom-right Blue Jungle */}
-            <polygon points="245,488 355,365 488,512 250,515" />
-            {/* Top-left Red Jungle */}
-            <polygon points="112,88 355,88 355,235 240,120" />
-            {/* Bottom-right Red Jungle */}
-            <polygon points="365,245 488,245 512,390 415,488" />
-          </g>
-
-          {/* Original river banks, shallows, and center current */}
-          <path
-            d="M 96 96 Q 210 210 300 300 Q 390 390 504 504"
-            fill="none"
-            stroke="#1E3D43"
-            strokeWidth="72"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 96 96 Q 210 210 300 300 Q 390 390 504 504"
-            fill="none"
-            stroke="url(#riverGrad)"
-            strokeWidth="54"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 96 96 Q 210 210 300 300 Q 390 390 504 504"
-            fill="none"
-            stroke="rgba(147, 197, 200, 0.18)"
-            strokeWidth="1.5"
-            strokeDasharray="4 14"
-            strokeLinecap="round"
-          />
-
-          {/* Geometric brush and camp clearings keep terrain readable beneath telemetry. */}
-          <g fill="#183329" stroke="#355444" strokeWidth="1">
-            <path d="M 118 188 l 16 -18 13 20 -15 12 Z" />
-            <path d="M 158 137 l 18 -15 10 19 -15 13 Z" />
-            <path d="M 203 194 l 16 -17 13 20 -16 11 Z" />
-            <path d="M 388 394 l 18 -16 12 20 -17 13 Z" />
-            <path d="M 443 345 l 16 -18 14 19 -15 13 Z" />
-            <path d="M 475 430 l 17 -16 12 20 -16 12 Z" />
-          </g>
-          <g fill="none" stroke="rgba(143, 173, 147, 0.24)" strokeWidth="1">
-            <circle cx="178" cy="296" r="18" />
-            <circle cx="421" cy="275" r="16" />
-            <path d="M 274 132 Q 303 151 329 138 M 262 431 Q 294 407 326 427" />
-          </g>
-
-          {/* Three Lanes (Top, Mid, Bot) */}
-          <g fill="none" stroke="rgba(148, 163, 184, 0.2)" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M 52 520 L 52 74 Q 52 46 80 46 L 524 46" />
-            <path d="M 76 524 L 524 76" />
-            <path d="M 80 554 L 520 554 Q 554 554 554 520 L 554 80" />
-          </g>
-
-          {/* Base Perimeter Arcs */}
-          <path d="M 16 445 Q 145 455 155 584" fill="none" stroke="rgba(0,174,239,0.45)" strokeWidth="2" strokeDasharray="5 4" />
-          <path d="M 445 16 Q 455 145 584 155" fill="none" stroke="rgba(244,63,94,0.45)" strokeWidth="2" strokeDasharray="5 4" />
-          <text x="26" y="576" fill="rgba(0,174,239,0.75)" fontSize="10" fontFamily="JetBrains Mono" fontWeight="700">
-            BLUE BASE
-          </text>
-          <text x="508" y="28" fill="rgba(244,63,94,0.75)" fontSize="10" fontFamily="JetBrains Mono" fontWeight="700">
-            RED BASE
-          </text>
-
-          {/* Objective Setup Zones (Baron & Dragon Pits) */}
           {showZones && (
-            <g>
-              <circle
-                cx={baronPt.sx}
-                cy={baronPt.sy}
-                r={focusPit === 'BARON' ? 92 : 64}
-                fill={focusPit === 'BARON' ? 'rgba(0,174,239,0.12)' : 'rgba(0,174,239,0.04)'}
-                stroke={focusPit === 'BARON' ? '#00AEEF' : 'rgba(0,174,239,0.35)'}
-                strokeWidth={focusPit === 'BARON' ? 2 : 1}
-                strokeDasharray="6 4"
+            <g className="objective-enclosures" pointerEvents="none" aria-hidden="true">
+              <path
+                className={focusPit === 'BARON' ? 'objective-enclosure focused' : 'objective-enclosure'}
+                transform={`translate(${baronPt.sx}, ${baronPt.sy})`}
+                d="M -30 -7 Q -28 -19 -15 -20 H 14 Q 28 -17 30 -5 Q 31 12 14 19 H -15 Q -30 13 -30 -7 Z"
               />
-              <circle cx={baronPt.sx} cy={baronPt.sy} r="10" fill="#071924" stroke="#00AEEF" strokeWidth="2" />
-              <text
-                x={baronPt.sx}
-                y={baronPt.sy - 16}
-                textAnchor="middle"
-                fill="#BAE6FD"
-                fontSize="17"
-                fontFamily="JetBrains Mono"
-                fontWeight="700"
-              >
-                BARON PIT
-              </text>
-
-              <circle
-                cx={dragonPt.sx}
-                cy={dragonPt.sy}
-                r={focusPit === 'DRAGON' ? 92 : 64}
-                fill={focusPit === 'DRAGON' ? 'rgba(245,158,11,0.12)' : 'rgba(245,158,11,0.04)'}
-                stroke={focusPit === 'DRAGON' ? '#FBBF24' : 'rgba(251,191,36,0.35)'}
-                strokeWidth={focusPit === 'DRAGON' ? 2 : 1}
-                strokeDasharray="6 4"
+              <path
+                className={focusPit === 'DRAGON' ? 'objective-enclosure dragon focused' : 'objective-enclosure dragon'}
+                transform={`translate(${dragonPt.sx}, ${dragonPt.sy})`}
+                d="M -30 -7 Q -28 -19 -15 -20 H 14 Q 28 -17 30 -5 Q 31 12 14 19 H -15 Q -30 13 -30 -7 Z"
               />
-              <circle cx={dragonPt.sx} cy={dragonPt.sy} r="10" fill="#291B07" stroke="#FBBF24" strokeWidth="2" />
-              <text
-                x={dragonPt.sx}
-                y={dragonPt.sy + 30}
-                textAnchor="middle"
-                fill="#FDE68A"
-                fontSize="17"
-                fontFamily="JetBrains Mono"
-                fontWeight="700"
-              >
-                DRAGON PIT
-              </text>
             </g>
           )}
 
-          {hasPitSetup && (
-            <g
-              transform={`translate(${pitBadgeX.toFixed(1)}, ${pitBadgeY.toFixed(1)})`}
-              aria-label={`${clip.geoMeta.blueSetupCount} Blue versus ${clip.geoMeta.redSetupCount} Red at ${focusPit?.toLowerCase()} pit, 15 seconds before the turning point`}
-            >
-              <rect
-                x="-68"
-                y="-15"
-                width="136"
-                height="30"
-                rx="5"
-                fill="#0B1220"
-                stroke={focusPit === 'BARON' ? '#00AEEF' : '#FBBF24'}
-                strokeWidth="1.5"
-              />
-              <text
-                textAnchor="middle"
-                y="6"
-                fill="#F8FAFC"
-                fontSize="18"
-                fontFamily="JetBrains Mono"
-                fontWeight="700"
-              >
-                {clip.geoMeta.blueSetupCount}v{clip.geoMeta.redSetupCount} @ -15s
-              </text>
-            </g>
-          )}
+          <g className="objective-site" role="img" aria-label="BARON PIT">
+            <path d={`M ${baronPt.sx} ${baronPt.sy - 12} L ${baronPt.sx + 11} ${baronPt.sy - 6} L ${baronPt.sx + 11} ${baronPt.sy + 6} L ${baronPt.sx} ${baronPt.sy + 12} L ${baronPt.sx - 11} ${baronPt.sy + 6} L ${baronPt.sx - 11} ${baronPt.sy - 6} Z`} className="baron-pit-glyph" />
+            <path d={`M ${baronPt.sx - 4} ${baronPt.sy + 3} L ${baronPt.sx} ${baronPt.sy - 5} L ${baronPt.sx + 4} ${baronPt.sy + 3} Z`} className="baron-pit-mark" />
+            {pitClear(baronPt.sx, baronPt.sy - 24) && <text x={baronPt.sx} y={baronPt.sy - 19} textAnchor="middle" className="objective-label baron">BARON PIT</text>}
+          </g>
+          <g className="objective-site" role="img" aria-label={elder ? 'ELDER DRAGON PIT' : 'DRAGON PIT'}>
+            <path d={`M ${dragonPt.sx} ${dragonPt.sy - 12} L ${dragonPt.sx + 11} ${dragonPt.sy} L ${dragonPt.sx} ${dragonPt.sy + 12} L ${dragonPt.sx - 11} ${dragonPt.sy} Z`} className="dragon-pit-glyph" />
+            <path d={`M ${dragonPt.sx} ${dragonPt.sy - 5} Q ${dragonPt.sx + 4} ${dragonPt.sy - 1} ${dragonPt.sx + 2} ${dragonPt.sy + 4} L ${dragonPt.sx} ${dragonPt.sy + 2} L ${dragonPt.sx - 2} ${dragonPt.sy + 4} Q ${dragonPt.sx - 4} ${dragonPt.sy - 1} ${dragonPt.sx} ${dragonPt.sy - 5} Z`} className="dragon-pit-mark" />
+            {elder && <path transform={`translate(${dragonPt.sx}, ${dragonPt.sy})`} d="M-24 -12 L-18 6 L-10 10 M24 -12 L18 6 L10 10" stroke="#ffe6a6" strokeWidth="4" fill="none" />}
+            {pitClear(dragonPt.sx, dragonPt.sy + 26) && <text x={dragonPt.sx} y={dragonPt.sy + 31} textAnchor="middle" className="objective-label dragon">DRAGON PIT</text>}
+          </g>
 
           {/* Exact-Coordinate Structures / Turrets from GRID */}
           <g>
@@ -406,38 +285,27 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
 
           {/* 14-Second Player Movement Trails */}
           {showTrails &&
-            Array.from(trails.entries()).map(([pid, trail]) => {
-              if (trail.points.length < 2) return null;
-              const d = trail.points
-                .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.sx.toFixed(1)} ${pt.sy.toFixed(1)}`)
-                .join(' ');
-              const stroke = trail.side === 'blue' ? '#00AEEF' : '#F43F5E';
+            Array.from(trails.entries()).flatMap(([pid, trail]) => trail.points.slice(1).map((point, index) => {
+              const previous = trail.points[index];
+              const strength = trailStrengthAt(point.t, currentTime, 14);
+              if (strength <= 0) return null;
+              const inspected = pid === activePlayerId;
+              const stroke = inspected
+                ? trail.side === 'blue' ? '#8BE7FF' : '#FFC0C8'
+                : trail.side === 'blue' ? '#00AEEF' : '#F43F5E';
               return (
                 <path
-                  key={`trail-${pid}`}
-                  d={d}
+                  key={`trail-${pid}-${point.t}`}
+                  className={inspected ? 'trail-segment inspected' : 'trail-segment'}
+                  d={`M ${previous.sx.toFixed(1)} ${previous.sy.toFixed(1)} L ${point.sx.toFixed(1)} ${point.sy.toFixed(1)}`}
                   fill="none"
                   stroke={stroke}
-                  strokeWidth="2.4"
-                  strokeOpacity="0.38"
+                  strokeWidth={2 + strength * (inspected ? 6 : 3.5)}
+                  strokeOpacity={0.24 + strength * (inspected ? 0.76 : 0.6)}
                   strokeLinecap="round"
-                  strokeLinejoin="round"
                 />
               );
-            })}
-
-          {selectedTrailPath && selectedTrail.length > 1 && activePlayer && (
-            <path
-              className="selected-player-trail"
-              d={selectedTrailPath}
-              fill="none"
-              stroke={activePlayer.side === 'blue' ? '#67E8F9' : '#FDA4AF'}
-              strokeWidth="4.5"
-              strokeOpacity="0.95"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
+            }))}
 
           {activePlayer && activePlayerPt && rotationPitPt && telemetry && (
             <g className="rotation-vector" pointerEvents="none" aria-hidden="true">
@@ -451,14 +319,14 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
                 strokeDasharray="5 4"
                 strokeOpacity="0.92"
               />
-              <g transform={`translate(${((activePlayerPt.sx + rotationPitPt.sx) / 2).toFixed(1)}, ${((activePlayerPt.sy + rotationPitPt.sy) / 2).toFixed(1)})`}>
+              {showDistance && <g transform={`translate(${distanceLabel.x.toFixed(1)}, ${distanceLabel.y.toFixed(1)})`}>
                 <rect x="-32" y="-13" width="64" height="26" rx="9" fill="#07111F" stroke={activePlayer.side === 'blue' ? '#67E8F9' : '#FDA4AF'} strokeWidth="1" />
                 <text y="5" textAnchor="middle" fill="#F8FAFC" fontSize="16" fontFamily="JetBrains Mono" fontWeight="700">
                   {telemetry.distanceToPit >= 1000
                     ? `${(telemetry.distanceToPit / 1000).toFixed(1)}k`
                     : `${Math.round(telemetry.distanceToPit)}`}
                 </text>
-              </g>
+              </g>}
             </g>
           )}
 
@@ -466,8 +334,9 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           {eventLabels.map(({ event, pt, x, y, text }, index) => {
             const isObj = event.kind !== 'KILL';
             const color = isObj ? '#FBBF24' : event.side === 'blue' ? '#38BDF8' : '#FB7185';
+            const opacity = 0.3 + 0.7 * (1 - Math.max(0, currentTime - event.t) / 5.5);
             return (
-              <g key={`${event.t}-${event.kind}-${index}`} aria-label={text}>
+              <g key={`${event.t}-${event.kind}-${index}`} className="match-event" aria-label={text} opacity={opacity}>
                 <circle cx={pt.sx} cy={pt.sy} r={isObj ? 26 : 19} fill={color} fillOpacity="0.16" stroke={color} strokeWidth="2" />
                 {y !== undefined && (
                   <text x={x} y={y + 6} textAnchor="middle" fill={color} fontSize="18" fontWeight="700"
@@ -482,7 +351,6 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           {/* 10 Simultaneous Interpolated Players */}
           {tokens.map((pl) => {
             const meta = rosterById.get(pl.id);
-            const roleLetter = meta ? ROLE_CHAR[meta.role] ?? '?' : '?';
             const fill = pl.side === 'blue' ? '#00AEEF' : '#F43F5E';
             const ring = pl.side === 'blue' ? '#E0F2FE' : '#FFE4E6';
             const isSelected = activePlayerId === pl.id;
@@ -491,42 +359,49 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
                 key={pl.id}
                 className="player-token"
                 transform={`translate(${pl.sx.toFixed(1)}, ${pl.sy.toFixed(1)})`}
-                opacity={pl.alive ? 1 : 0.42}
+                opacity={pl.alive ? activePlayerId && !isSelected ? 0.76 : 1 : 0.42}
                 role="button"
                 tabIndex={0}
                 aria-pressed={selectedPlayerId === pl.id}
                 aria-label={`Inspect ${meta?.role ?? 'unknown role'} ${meta?.name ?? pl.id}, ${meta?.champion ?? 'unknown champion'}, ${pl.kills}/${pl.deaths}, ${pl.alive ? 'alive' : 'dead'}`}
                 data-selected={isSelected}
-                onMouseEnter={() => setHoveredPlayerId(pl.id)}
-                onMouseLeave={() => setHoveredPlayerId(null)}
-                onFocus={() => setHoveredPlayerId(pl.id)}
+                onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHoveredPlayerId(pl.id); }}
+                onPointerLeave={() => setHoveredPlayerId(null)}
+                onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setHoveredPlayerId(pl.id); }}
                 onBlur={() => setHoveredPlayerId(null)}
-                onClick={() => setSelectedPlayerId((current) => (current === pl.id ? null : pl.id))}
+                onClick={() => togglePlayer(pl.id)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
-                    setSelectedPlayerId((current) => (current === pl.id ? null : pl.id));
+                    togglePlayer(pl.id);
                   }
                 }}
               >
-                <circle r="19" fill="transparent" stroke={isSelected ? ring : 'none'} strokeWidth="2" />
-                <circle r="15" fill="#070B12" stroke={fill} strokeWidth="2.5" />
-                <circle r="12" fill={fill} fillOpacity={pl.alive ? 1 : 0.25} />
-                <text
-                  y="6"
-                  textAnchor="middle"
-                  fill={pl.alive ? '#04101D' : ring}
-                  fontSize="18"
-                  fontFamily="JetBrains Mono"
-                  fontWeight="700"
-                >
-                  {pl.alive ? roleLetter : 'X'}
-                </text>
+                <circle r="19" fill="none" stroke={isSelected ? ring : 'none'} strokeWidth={isSelected ? 2.5 : 0} />
+                <g id={isSelected ? `${idPrefix}-inspected` : undefined}>
+                  {pl.side === 'blue'
+                    ? <circle r="16" fill="#071018" stroke={fill} strokeWidth="3" />
+                    : <rect x="-13" y="-13" width="26" height="26" rx="3" transform="rotate(45)" fill="#140d17" stroke={fill} strokeWidth="3" />}
+                  <circle r="12" fill={fill} fillOpacity={pl.alive ? 0.82 : 0.24} />
+                  <g transform="scale(1.35)" className={pl.alive ? 'role-mark' : 'role-mark inactive'} aria-hidden="true">
+                    <RoleGlyph role={meta?.role} />
+                  </g>
+                  {!pl.alive && <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" className="dead-mark" aria-hidden="true" />}
+                </g>
               </g>
             );
           })}
+          {activePlayerPt && (
+            <g className="inspected-token" pointerEvents="none" aria-hidden="true"
+              transform={`translate(${activePlayerPt.sx.toFixed(1)}, ${activePlayerPt.sy.toFixed(1)})`}>
+              <use href={`#${idPrefix}-inspected`} />
+              <circle r="22" stroke="white" strokeWidth="3" fill="none" />
+            </g>
+          )}
           {labels}
         </svg>
+      </div>
+      <div className="map-toggles">
         {telemetry && (
           <aside className="player-telemetry-card" aria-live="polite" aria-label="Selected player telemetry">
             <div className="player-telemetry-heading">
@@ -547,21 +422,24 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             </div>
           </aside>
         )}
-      </div>
-
-      {/* Overlay Layer Toggles */}
-      <div className="map-toggles">
+        <select className="player-picker" aria-label="Inspect any player" value={selectedPlayerId ?? ''}
+          onChange={(event) => { setHoveredPlayerId(null); setSelectedPlayerId(event.target.value || null); }}>
+          <option value="">{selectedPlayerId ? 'Clear' : 'Inspect'}</option>
+          {lineups.map((player) => <option key={player.id} value={player.id}>
+            {player.side === 'blue' ? '●' : '◆'} {player.role}{selectedPlayerId !== player.id && ` · ${player.name} / ${player.champion}`}
+          </option>)}
+        </select>
         <button type="button" className={`toggle-chip ${showTrails ? 'on' : ''}`} aria-pressed={showTrails} onClick={onToggleTrails}>
           14s Trails
         </button>
         <button type="button" className={`toggle-chip ${showZones ? 'on' : ''}`} aria-pressed={showZones} onClick={onToggleZones}>
-          Pit Setup Rings
+          Pit Layout
         </button>
         <button type="button" className={`toggle-chip ${showNames ? 'on' : ''}`} aria-pressed={showNames} onClick={onToggleNames}>
           Champions
         </button>
         <span className="map-meta mono">
-          {clip.event} · {clip.stage} · Patch {clip.patch || '16.x'}
+          {clip.event} · {clip.stage} · Patch {clip.patch || '—'}
         </span>
       </div>
     </div>

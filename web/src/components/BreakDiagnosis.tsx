@@ -10,10 +10,13 @@ interface BreakDiagnosisProps {
   clip: TurningPointClip;
   breakingProfile?: TeamProfile;
   selfScout?: boolean;
+  liveFlip?: string;
   targetBans: FearlessPlanResult['targetBans'];
   onJumpToEvent: (t: number) => void;
   onOpenFearlessPlan: () => void;
 }
+
+const LOW_SAMPLE = 5;
 
 function ShareBar({ label, value }: { label: 'Team' | 'League'; value: number }) {
   const width = `${Math.max(0, Math.min(100, value))}%`;
@@ -28,28 +31,38 @@ function ShareBar({ label, value }: { label: 'Team' | 'League'; value: number })
   );
 }
 
+function sampleNote(n: number | undefined) {
+  if (n == null) return 'n=—';
+  if (!n) return 'no sample';
+  return n < LOW_SAMPLE ? `n=${n} · low sample` : `n=${n}`;
+}
+
 export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
   clip,
   breakingProfile,
   selfScout = false,
+  liveFlip,
   targetBans,
   onJumpToEvent,
   onOpenFearlessPlan,
 }) => {
   const keyEvents = dedupeObjectiveEvents(clip.events)
     .filter((event) => event.kind !== 'KILL' || event.t >= clip.inflectionSec)
-    .slice(0, 7);
+    .sort((a, b) => a.t - b.t);
   const currentBreak = breakingProfile?.breakBreakdown.find((row) => row.breakType === clip.breakType);
   const topLiftBreak = breakingProfile ? pickTopLiftBreak(breakingProfile.breakBreakdown) : null;
+  const showTopLift = topLiftBreak?.liftPp != null && topLiftBreak.breakType !== clip.breakType;
   const pitSetup = summarizePitSetup(clip);
   const activeTimingWindow = timingWindowForSec(clip.inflectionSec);
-  const hasPitProfile =
-    breakingProfile?.outnumberedBreakPct != null ||
-    breakingProfile?.avgPitSetupDelta != null ||
-    breakingProfile?.avgPitSetupDeltaWhenGaining != null;
+  const activeTiming = breakingProfile?.timingBreakdown?.find((row) => row.window === activeTimingWindow);
+  const totalBreaks = breakingProfile?.totalBreaksAgainst;
+  const pitSample = breakingProfile?.pitBreakSample;
+  const hasSetupDelta =
+    breakingProfile?.avgPitSetupDelta != null || breakingProfile?.avgPitSetupDeltaWhenGaining != null;
   const hasTimingProfile = !!breakingProfile?.timingBreakdown?.length;
   const setupDeltaText = (delta?: number | null) =>
     delta === undefined || delta === null ? '—' : `${delta > 0 ? '+' : ''}${delta.toFixed(1)} players`;
+  const lowCurrentSample = !!currentBreak && currentBreak.count < LOW_SAMPLE;
 
   return (
     <section className="diagnosis-rail" aria-label="Coaching diagnosis and draft lever">
@@ -57,18 +70,20 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
         <div className="diagnosis-topline">
           <div className="badge-row">
             <span className={`break-pill ${clip.leadFlip ? 'flip' : ''}`}>
-              {clip.leadFlip ? 'LEAD FLIP' : clip.breakLabel}
+              {liveFlip ?? (clip.leadFlip ? 'LEAD FLIP' : 'GOLD SWING')}
             </span>
-            <span className="mono muted">{formatClock(clip.inflectionSec)} · G{clip.gameNumber}</span>
+            <span className="mono muted" title="Analysis reference time, not an objective timestamp">
+              Ref {formatClock(clip.inflectionSec)} · G{clip.gameNumber}
+            </span>
           </div>
           <span className="eyebrow mono">{selfScout ? 'Self-scout' : 'Opponent'} · {clip.breakingTeamName}</span>
         </div>
 
         <div className="diagnosis-lede">
           <div>
-            <h2 className="diag-title">{clip.headline}</h2>
+            <h2 className="diag-title">{clip.breakLabel}</h2>
             <p className="diag-sub">
-              {clip.eventSummary} · {formatGoldShort(clip.goldBeforeBreaking)} → {formatGoldShort(clip.goldAfterBreaking)}
+              {clip.breakingTeamName} gold diff {formatGoldShort(clip.goldBeforeBreaking)} → {formatGoldShort(clip.goldAfterBreaking)}
             </p>
           </div>
           <div className="kpi-box">
@@ -79,20 +94,41 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
 
         <section className="telemetry-module">
           <h3>Why it broke</h3>
-          {pitSetup && (
-            <p><strong>{pitSetup.teamCount} vs {pitSetup.oppCount}</strong> at the {pitSetup.focusPit.toLowerCase()} pit, 15s before the break · {pitSetup.outnumbered ? 'Outnumbered' : 'Even or ahead'}</p>
+          {pitSetup ? (
+            <p>
+              <strong>{formatClock(clip.inflectionSec - 15)} · {pitSetup.focusPit} −15s from ref</strong>{' '}
+              <span className="blue">● {clip.blueTeam.name} {clip.geoMeta.blueSetupCount}</span> vs{' '}
+              <span className="red">◆ {clip.redTeam.name} {clip.geoMeta.redSetupCount}</span>
+            </p>
+          ) : (
+            <p className="muted small">No −15s pit setup counts for this clip.</p>
           )}
-          {clip.diagnosis[0] && <p>{clip.diagnosis[0]}</p>}
-          {currentBreak && (
+          {clip.eventSummary && <p>{clip.eventSummary}</p>}
+          {currentBreak ? (
             <div className="metric-bar-comparison" aria-label="Team break share compared with league baseline">
               <div className="metric-bar-heading">
-                <span>{currentBreak.short} · share of breaks</span>
+                <span>
+                  {currentBreak.short} · share of breaks · {currentBreak.count}/{totalBreaks || '—'}
+                  {lowCurrentSample ? ' · low sample' : ''}
+                </span>
                 {currentBreak.liftPp != null && <strong>{formatLiftPp(currentBreak.liftPp)}</strong>}
               </div>
               <ShareBar label="Team" value={currentBreak.sharePct} />
               {currentBreak.leagueSharePct != null && <ShareBar label="League" value={currentBreak.leagueSharePct} />}
             </div>
+          ) : (
+            <p className="muted small">No team profile row for this break type.</p>
           )}
+          {breakingProfile?.outnumberedBreakPct != null && (
+            <p className="small">
+              Outnumbered at −15s in {breakingProfile.outnumberedBreakPct.toFixed(1)}% of pit breaks
+              {breakingProfile.leagueOutnumberedBreakPct != null
+                ? ` vs league ${breakingProfile.leagueOutnumberedBreakPct.toFixed(1)}%`
+                : ''}
+              {' · '}{sampleNote(pitSample)}
+            </p>
+          )}
+          <p className="muted small">Historical shares, not a prediction.</p>
         </section>
 
         <section className="counter-module">
@@ -117,41 +153,32 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
         </section>
       </div>
 
-      {(clip.diagnosis.length > 1 || topLiftBreak?.liftPp != null || hasPitProfile || hasTimingProfile) && (
+      {(clip.diagnosis.length > 0 || showTopLift || hasSetupDelta || hasTimingProfile) && (
         <details className="intel-drawer">
           <summary>Supporting metrics</summary>
           <div className="league-diagnosis">
-            {clip.diagnosis.slice(1).map((line, index) => <p key={index}>{line}</p>)}
+            <p>{clip.headline}</p>
+            {activeTiming?.liftPp != null && <p>{activeTimingWindow} · {formatLiftPp(activeTiming.liftPp)}</p>}
+            {clip.diagnosis.map((line, index) => <p key={index}>{line}</p>)}
             {breakingProfile && <>
-              {topLiftBreak?.liftPp !== undefined && (
+              {showTopLift && topLiftBreak?.liftPp != null && (
                 <div className="league-metric-row">
-                  <span>Top vulnerability · {topLiftBreak.short}</span>
+                  <span>Top vulnerability · {topLiftBreak.short} · {topLiftBreak.count}/{totalBreaks || '—'}</span>
                   <span className={`lift-chip ${topLiftBreak.liftPp >= 0 ? 'positive' : 'negative'}`}>
                     {formatLiftPp(topLiftBreak.liftPp)}
                   </span>
                 </div>
               )}
-              {breakingProfile.outnumberedBreakPct != null && (
-                <div className="metric-bar-comparison" aria-label="Outnumbered at minus 15 seconds compared with league">
-                  <div className="metric-bar-heading">
-                    <span>Outnumbered at −15s · n={breakingProfile.pitBreakSample ?? 0}</span>
-                  </div>
-                  <ShareBar label="Team" value={breakingProfile.outnumberedBreakPct} />
-                  {breakingProfile.leagueOutnumberedBreakPct != null && (
-                    <ShareBar label="League" value={breakingProfile.leagueOutnumberedBreakPct} />
-                  )}
-                </div>
-              )}
-              {(breakingProfile.avgPitSetupDelta != null || breakingProfile.avgPitSetupDeltaWhenGaining != null) && (
+              {hasSetupDelta && (
                 <div className="league-setup-summary">
-                  <span>Setup delta · breaking {setupDeltaText(breakingProfile.avgPitSetupDelta)} (n={breakingProfile.pitBreakSample ?? 0})</span>
-                  <span>Gaining {setupDeltaText(breakingProfile.avgPitSetupDeltaWhenGaining)} (n={breakingProfile.pitGainSample ?? 0})</span>
+                  <span>Setup delta · breaking {setupDeltaText(breakingProfile.avgPitSetupDelta)} ({sampleNote(pitSample)})</span>
+                  <span>Gaining {setupDeltaText(breakingProfile.avgPitSetupDeltaWhenGaining)} ({sampleNote(breakingProfile.pitGainSample)})</span>
                 </div>
               )}
-              {!!breakingProfile.timingBreakdown?.length && (
+              {hasTimingProfile && (
                 <div className="timing-breakdown">
-                  <h4>Breaks by game time</h4>
-                  {breakingProfile.timingBreakdown.map((timing) => (
+                  <h4>Breaks by game time · n={totalBreaks}</h4>
+                  {breakingProfile.timingBreakdown!.map((timing) => (
                     <div key={timing.window} className={`timing-row ${timing.window === activeTimingWindow ? 'active' : ''}`}>
                       <span className="timing-label">{timing.window}</span>
                       <span className="timing-track">

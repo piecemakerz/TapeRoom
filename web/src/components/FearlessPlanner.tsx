@@ -20,6 +20,8 @@ interface FearlessPlannerProps {
   onBackToLinkedClip?: () => void;
   onLockedChampionsChange: (champions: string[]) => void;
   onSeriesGameChange: (game: number) => void;
+  seriesLength?: 3 | 5;
+  onSeriesLengthChange?: (length: 3 | 5) => void;
 }
 
 const ROLES: Role[] = ['TOP', 'JGL', 'MID', 'BOT', 'SUP'];
@@ -39,6 +41,8 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
   onBackToLinkedClip,
   onLockedChampionsChange,
   onSeriesGameChange,
+  seriesLength = 5,
+  onSeriesLengthChange,
 }) => {
 
   const c9Profile = getHomeProfile(teams);
@@ -48,7 +52,13 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
     () => clips.filter((c) => c.breakingTeamId === selectedTeamId),
     [clips, selectedTeamId],
   );
+  const linkedClip = linkedFilmContext
+    ? clips.find((c) => c.clipId === linkedFilmContext.clipId) ?? null
+    : null;
   if (!opponent) return null;
+  const games = Array.from({ length: seriesLength }, (_, index) => index + 1);
+  const manualCount = lockedChampions.length;
+  const simulatedCount = simulateLocks ? simulatedChampions.length : 0;
 
   const toggleChampionLock = (champ: string) => {
     onLockedChampionsChange(
@@ -67,18 +77,25 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
           <div className="linked-film-copy">
             <div className="linked-film-titleline">
               <span className="eyebrow mono">LINKED FROM 60S FILM</span>
-              <strong>
-                {linkedFilmContext.breakingTeamName} · {linkedFilmContext.breakLabel} · G{linkedFilmContext.gameNumber}
-              </strong>
+              <button type="button" className="btn-ghost mono" onClick={onBackToLinkedClip}>
+                ← Back to 60s Tape
+              </button>
             </div>
+            <strong>{linkedFilmContext.breakLabel} · G{linkedFilmContext.gameNumber} · Ref {formatClock(linkedFilmContext.inflectionSec)}</strong>
             <span className="mono linked-film-meta">
-              {linkedFilmContext.event} · {formatClock(linkedFilmContext.inflectionSec)} · {formatGoldShort(linkedFilmContext.goldSwingBreaking)}
+              {linkedFilmContext.event} · {linkedFilmContext.breakingTeamName} {formatGoldShort(linkedFilmContext.goldSwingBreaking)} in 60s
             </span>
-            <span className="linked-film-headline">{linkedFilmContext.headline}</span>
+            {!linkedClip && <span>{linkedFilmContext.headline}</span>}
+            {linkedClip && (
+              <span className="linked-film-condition">
+                <strong>{selfScout ? 'Threat to us' : 'Win condition to test'}:</strong>{' '}
+                {linkedClip.counterArchetype} · {linkedClip.draftAction}
+                <span className="muted small">
+                  {' '}One-scene hypothesis, not a prediction.
+                </span>
+              </span>
+            )}
           </div>
-          <button type="button" className="btn-ghost mono" onClick={onBackToLinkedClip}>
-            ← Back to 60s Tape
-          </button>
         </div>
       )}
       <section className="panel-card planner-header-card">
@@ -87,9 +104,24 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
             <h2 className="planner-title">{selfScout ? 'Self-scout · ' : 'Counter '}{opponent.name}</h2>
           </div>
 
+          <div className="series-length-group" role="group" aria-label="Series length">
+            {([3, 5] as const).map((length) => (
+              <button
+                key={length}
+                type="button"
+                className={`game-pill mono ${seriesLength === length ? 'active' : ''}`}
+                aria-pressed={seriesLength === length}
+                disabled={!onSeriesLengthChange}
+                onClick={() => onSeriesLengthChange?.(length)}
+              >
+                Bo{length}
+              </button>
+            ))}
+          </div>
+
           <div className="series-sim-group">
             <span className="muted">Series game</span>
-            {[1, 2, 3, 4, 5].map((g) => (
+            {games.map((g) => (
               <button
                 key={g}
                 type="button"
@@ -116,7 +148,11 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
             <input type="checkbox" checked={simulateLocks} onChange={(event) => onSimulateChange(event.target.checked)} />
             Simulate up to 4 popular picks per prior game
           </label>
-          {simulateLocks && <p className="small">Simulated only: {simulatedChampions.join(', ') || 'None'}</p>}
+          {simulateLocks && (
+            <p className="small">
+              Simulated only: {simulatedChampions.join(', ') || 'None'} · preview of likely burns, not real picks
+            </p>
+          )}
         </div>
       </section>
 
@@ -163,8 +199,12 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
 
         <section className="draft-priorities">
           <div className="planner-subhead">
-            <h3>{plan.lockedCount} locked · {lockedChampions.length} manual</h3>
-            <p className="muted small">Select a champion to lock. Manual locks carry across games.</p>
+            <h3>
+              {plan.lockedCount} locked · {manualCount} manual{simulateLocks ? ` · ${simulatedCount} simulated` : ''}
+            </h3>
+            <p className="muted small">
+              Select a prior pick to lock it for the rest of this Bo{seriesLength}. Bans apply only to the current game.
+            </p>
           </div>
 
           {lockedChampions.length > 0 && (
@@ -195,6 +235,7 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                   type="button"
                   className="ban-card"
                   title={`Lock ${c.champion}`}
+                  aria-label={`Lock ${c.champion} as already picked · ${c.role} · ${c.picks} picks · ${c.winRatePct}% wins · ${c.bansAgainst} bans`}
                   onClick={() => toggleChampionLock(c.champion)}
                 >
                   <div className="ban-top">

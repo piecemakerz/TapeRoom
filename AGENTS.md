@@ -42,7 +42,6 @@
    - Verify that `README.md` hero media, Devpost cover/gallery/title/slug, `< 3 min` demo video, and live demo app all reflect the **exact final commit and final `TapeRoom` UI** with zero stale screenshots.
 4. **Time Allocation (50 / 25 / 25) & External Validation:**
    - Spend 50% on core differentiation (14m+ turning-point engine, 2D replay canvas, verified role/macro pipeline), 25% on visual polish/demo story/zero-friction launch, 25% on core-path reliability/reproducibility.
-   - Complete **Week-1 External 2-Person 5-Minute Cold Test (L01)** before heavy UI polishing.
    - Complete **External-Validity Backtest (L02)** on real 2026 LCS Split 3 matches (not self-defined synthetic accuracy).
 
 ## Hackathon Learning Record
