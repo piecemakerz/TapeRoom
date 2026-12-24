@@ -4,11 +4,20 @@ import { CoachBriefActions } from './components/CoachBriefActions';
 import { FearlessPlanner } from './components/FearlessPlanner';
 import { GoldScrubber } from './components/GoldScrubber';
 import { RiftCanvas } from './components/RiftCanvas';
+import { TeamBreakMap } from './components/TeamBreakMap';
 import { computeFearlessPlan, formatClock, formatGoldShort } from './data/interpolation';
 import { loadTapeRoomPack } from './data/loader';
 import { createCoachBrief } from './lib/coachBrief';
-import { getHomeProfile, getSeriesLocks } from './lib/draft';
+import {
+  getActiveGameLocks,
+  getHomeProfile,
+  getSeriesLocks,
+  toggleGameLock,
+  trimLocksForSeriesLength,
+} from './lib/draft';
+import type { LocksByGame } from './lib/draft';
 import { activeLeadChange, replayMoments } from './lib/replayVisuals';
+import { buildUrlSearch, parseUrlState } from './lib/urlState';
 import {
   filterTurningPointClips,
   getFocusedClips,
@@ -32,7 +41,7 @@ export const App: React.FC = () => {
   const [leadFlipsOnly, setLeadFlipsOnly] = useState<boolean>(false);
   const [breakTypeFilter, setBreakTypeFilter] = useState<string>('ALL');
   const [plannerTeamId, setPlannerTeamId] = useState<string>('');
-  const [lockedChampions, setLockedChampions] = useState<string[]>([]);
+  const [locksByGame, setLocksByGame] = useState<LocksByGame>({});
   const [seriesGame, setSeriesGame] = useState(1);
   const [seriesLength, setSeriesLength] = useState<3 | 5>(5);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -83,12 +92,31 @@ export const App: React.FC = () => {
         });
         const normalized: TapeRoomPack = { ...data, clips: sortedClips };
         setPack(normalized);
-        if (sortedClips.length > 0) {
-          setSelectedClipId(sortedClips[0].clipId);
-          setCurrentTime(sortedClips[0].startSec);
-          setPlannerTeamId(sortedClips[0].breakingTeamId);
-        } else if (data.teams.length > 0) {
-          setPlannerTeamId(data.teams[0].teamId);
+        const urlState = parseUrlState(window.location.search);
+        const urlTeam = urlState.teamId
+          ? normalized.teams.find((t) => t.teamId === urlState.teamId)
+          : undefined;
+        const urlClip = urlState.clipId
+          ? sortedClips.find((c) => c.clipId === urlState.clipId)
+          : undefined;
+        const initialTeamId =
+          urlTeam?.teamId ?? urlClip?.breakingTeamId ?? sortedClips[0]?.breakingTeamId ?? data.teams[0]?.teamId ?? '';
+        const initialClip =
+          (urlClip && urlClip.breakingTeamId === initialTeamId ? urlClip : undefined) ??
+          sortedClips.find((c) => c.breakingTeamId === initialTeamId) ??
+          null;
+        if (urlState.seriesLength) setSeriesLength(urlState.seriesLength);
+        if (urlState.seriesGame) setSeriesGame(urlState.seriesGame);
+        setPlannerTeamId(initialTeamId);
+        if (initialClip) {
+          setSelectedClipId(initialClip.clipId);
+          setCurrentTime(initialClip.startSec);
+          if (urlState.view) setView(urlState.view);
+        } else {
+          setSelectedClipId('');
+          setCurrentTime(0);
+          setIsPlaying(false);
+          setView(urlState.view ?? 'planner');
         }
       })
       .catch((err: unknown) => {
@@ -147,6 +175,15 @@ export const App: React.FC = () => {
   const change = moments && activeLeadChange(moments.changes, currentTime);
   const liveFlip = change ? `Flip → ${change.side === 'blue' ? 'Blue' : 'Red'}` : undefined;
 
+  const activeGameLocks = useMemo(
+    () => getActiveGameLocks(locksByGame, seriesGame),
+    [locksByGame, seriesGame],
+  );
+  const lockedChampions = useMemo(
+    () => activeGameLocks.map((entry) => entry.champion),
+    [activeGameLocks],
+  );
+
   const coachBriefData = useMemo(() => {
     if (!pack) return null;
     const opponent = pack.teams.find((team) => team.teamId === plannerTeamId);
@@ -166,12 +203,27 @@ export const App: React.FC = () => {
       seriesGame,
       seriesLength,
       lockedChampions,
+      gameLocks: activeGameLocks,
       licenseNotice: pack.licenseNotice.includes(notice)
         ? pack.licenseNotice
         : [notice, pack.licenseNotice.replace(/^Match data provided by GRID\.\s*/i, '').trim()].filter(Boolean).join(' '),
     });
     return { opponent, plan, brief, selfScout, locks };
-  }, [pack, plannerTeamId, activeClip, lockedChampions, seriesGame, seriesLength, simulateLocks]);
+  }, [pack, plannerTeamId, activeClip, lockedChampions, activeGameLocks, seriesGame, seriesLength, simulateLocks]);
+
+  useEffect(() => {
+    if (!pack || !plannerTeamId) return;
+    const nextSearch = buildUrlSearch({
+      teamId: plannerTeamId,
+      clipId: activeClip?.clipId,
+      view,
+      seriesLength,
+      seriesGame,
+    });
+    if (window.location.search !== nextSearch) {
+      window.history.replaceState(null, '', `${window.location.pathname}${nextSearch}${window.location.hash}`);
+    }
+  }, [pack, plannerTeamId, activeClip?.clipId, view, seriesLength, seriesGame]);
 
   // Smooth 60fps replay clock loop
   useEffect(() => {
@@ -291,7 +343,7 @@ export const App: React.FC = () => {
     const nextClip = selectFocusClip(filteredClips, teamId, selectedClipId);
     const hasUnfilteredClip = (clipCountByTeam.get(teamId) ?? 0) > 0;
     if (shouldResetChampionLocks(plannerTeamId, teamId)) {
-      setLockedChampions([]);
+      setLocksByGame({});
       setSeriesGame(1);
       setSimulateLocks(false);
     }
@@ -312,7 +364,7 @@ export const App: React.FC = () => {
     resetAllFilters();
     const nextClip = selectFocusClip(pack.clips, teamId, '');
     if (shouldResetChampionLocks(plannerTeamId, teamId)) {
-      setLockedChampions([]);
+      setLocksByGame({});
       setSeriesGame(1);
       setSimulateLocks(false);
     }
@@ -441,59 +493,32 @@ export const App: React.FC = () => {
                 }}
               />
             </section>
+          ) : hasActiveFilters && (clipCountByTeam.get(plannerTeamId) ?? 0) > 0 ? (
+            <div className="stage-empty-state">
+              <div className="demo-cap-card">
+                <span className="eyebrow mono">FILTERS ACTIVE</span>
+                <h2>No matching 2D cut for {focusProfile?.name ?? 'this team'} under current filters.</h2>
+                <p className="muted">Reset the active match, Lead Flip, or break-type filters to restore this team&apos;s 60-second replay.</p>
+                <button type="button" className="btn-primary" onClick={resetAllFilters}>
+                  Reset filters
+                </button>
+              </div>
+            </div>
+          ) : focusProfile ? (
+            <TeamBreakMap
+              team={focusProfile}
+              teamsWithClips={teamsWithClips}
+              allClips={pack.clips}
+              clipCountByTeam={clipCountByTeam}
+              validGames={pack.summary.validGames}
+              onJumpTeam={handleQuickJumpTeam}
+            />
           ) : (
             <div className="stage-empty-state">
-              {hasActiveFilters && (clipCountByTeam.get(plannerTeamId) ?? 0) > 0 ? (
-                <div className="demo-cap-card">
-                  <span className="eyebrow mono">FILTERS ACTIVE</span>
-                  <h2>No matching 2D cut for {focusProfile?.name ?? 'this team'} under current filters.</h2>
-                  <p className="muted">Reset the active match, Lead Flip, or break-type filters to restore this team&apos;s 60-second replay.</p>
-                  <button type="button" className="btn-primary" onClick={resetAllFilters}>
-                    Reset filters
-                  </button>
-                </div>
-              ) : (
-                <div className="demo-cap-card">
-                  <span className="eyebrow mono">SEASON PROFILE ACTIVE · FEARLESS DRAFT READY</span>
-                  <h2>{focusProfile?.name ?? 'Selected team'}</h2>
-                  <p className="demo-cap-stats mono">
-                    {focusProfile
-                      ? `${focusProfile.games} games · ${focusProfile.winRatePct}% WR · ${focusProfile.totalBreaksAgainst} macro breaks analyzed`
-                      : 'Aggregated season profile loaded on the right.'}
-                  </p>
-                  <p className="muted">
-                    Full aggregated telemetry, Priority Target Bans, and Cloud9 Fearless role pools are active on the right.
-                    Hosted 2D replays are capped at {pack.clips.length} curated 2026 LCS Playoff cuts under GRID Hackathon License §4(b)
-                    — run <code className="mono">npm run pipeline</code> locally for all {pack.summary.validGames.toLocaleString()} games.
-                  </p>
-                  {teamsWithClips.length > 0 && (
-                    <div className="demo-jump-section">
-                      <span className="eyebrow mono">JUMP TO LIVE 2D FILM CUTS</span>
-                      <div className="demo-jump-list">
-                        {teamsWithClips.map((team) => {
-                          const sampleClip = pack.clips.find((c) => c.breakingTeamId === team.teamId);
-                          const count = clipCountByTeam.get(team.teamId) ?? 0;
-                          return (
-                            <button
-                              key={team.teamId}
-                              type="button"
-                              className="demo-jump-btn"
-                              onClick={() => handleQuickJumpTeam(team.teamId)}
-                            >
-                              <span className="demo-jump-name">▶ {team.name}</span>
-                              <span className="demo-jump-meta mono">
-                                {count === 1 && sampleClip
-                                  ? `${sampleClip.breakLabel} · ${formatGoldShort(sampleClip.goldSwingBreaking)}`
-                                  : `${count} cuts · 2D turning points`}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
+              <div className="demo-cap-card">
+                <span className="eyebrow mono">SEASON PROFILE ACTIVE</span>
+                <h2>Select an opponent above to view 2D telemetry.</h2>
+              </div>
             </div>
           )}
 
@@ -606,11 +631,13 @@ export const App: React.FC = () => {
                   stageRef.current?.scrollIntoView({ block: 'nearest' });
                 }}
                 lockedChampions={lockedChampions}
+                gameLocks={activeGameLocks}
                 seriesGame={seriesGame}
                 seriesLength={seriesLength}
                 onSeriesLengthChange={(length) => {
                   setSeriesLength(length);
                   setSeriesGame((game) => Math.min(game, length));
+                  setLocksByGame((prev) => trimLocksForSeriesLength(prev, length));
                 }}
                 plan={coachBriefData.plan}
                 linkedFilmContext={getLinkedFilmContext(activeClip ?? undefined, plannerTeamId)}
@@ -621,7 +648,17 @@ export const App: React.FC = () => {
                 simulateLocks={simulateLocks}
                 simulatedChampions={coachBriefData.locks.simulated}
                 onSimulateChange={setSimulateLocks}
-                onLockedChampionsChange={setLockedChampions}
+                onLockedChampionsChange={(nextList) =>
+                  setLocksByGame(nextList.length ? { [seriesGame]: nextList } : {})
+                }
+                onToggleLock={(champion) =>
+                  setLocksByGame((prev) => toggleGameLock(prev, champion, seriesGame))
+                }
+                onResetSeries={() => {
+                  setSeriesGame(1);
+                  setLocksByGame({});
+                  setSimulateLocks(false);
+                }}
                 onSeriesGameChange={setSeriesGame}
               />
             ) : (
@@ -639,7 +676,15 @@ export const App: React.FC = () => {
         <details className="source-note">
           <summary>Data notes</summary>
           <p>{pack.licenseNotice} First scuttle by jungler: {pack.summary.roleVerification.firstScuttleByJunglerPct}%.
-            {' '}Backtest ({pack.summary.backtest.evaluatedPlayoffBreaks} playoff breaks): LCS Top-2 {pack.summary.backtest.teamTop2MatchPct}% vs baseline {pack.summary.backtest.globalTop2BaselinePct}%. Descriptive, not a win prediction.</p>
+            {' '}Playoff holdout ({pack.summary.backtest.evaluatedPlayoffBreaks} breaks): Top-2 {pack.summary.backtest.teamTop2MatchPct}% vs baseline {pack.summary.backtest.globalTop2BaselinePct}%
+            {pack.summary.backtest.liftTop1EdgePp != null ? ` (Lift Top-1 ${pack.summary.backtest.liftTop1EdgePp >= 0 ? '+' : ''}${pack.summary.backtest.liftTop1EdgePp}pp)` : ''}.
+            {pack.summary.pitSetupSignal?.outnumberedGivenUnequalPct != null && (
+              <> Full-corpus −15s pit setups (n={pack.summary.pitSetupSignal.pitBreakSample.toLocaleString()}): {pack.summary.pitSetupSignal.outnumberedPct}% outnumbered · {pack.summary.pitSetupSignal.tiedPct}% tied · {pack.summary.pitSetupSignal.outnumberingPct}% up ({pack.summary.pitSetupSignal.outnumberedGivenUnequalPct}% of unequal setups break on the outnumbered side).</>
+            )}
+            {pack.summary.rollingBacktest && pack.summary.rollingBacktest.evaluatedBreaks > 0 && (
+              <> Rolling 2026 ({pack.summary.rollingBacktest.evaluatedBreaks.toLocaleString()} breaks / {pack.summary.rollingBacktest.teamsEvaluated} teams): Lift Top-1 {pack.summary.rollingBacktest.liftTop1MatchPct}% vs {pack.summary.rollingBacktest.liftTop1LeagueExpectedPct}% expected ({pack.summary.rollingBacktest.liftTop1EdgePp >= 0 ? '+' : ''}{pack.summary.rollingBacktest.liftTop1EdgePp}pp).</>
+            )}
+            {' '}Descriptive scouting context, not a win prediction.</p>
         </details>
       </footer>
     </div>

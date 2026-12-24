@@ -2,6 +2,7 @@ import type { FearlessPlanResult } from '../data/interpolation';
 import { formatClock, formatGoldShort } from '../data/interpolation';
 import { formatLiftPp, pickTopLiftBreak, summarizePitSetup } from './breakLift';
 import { formatBanBasis } from './draft';
+import type { GameLockEntry } from './draft';
 import type { Role, TeamProfile, TurningPointClip } from '../types';
 
 export interface CoachBriefSection {
@@ -40,6 +41,7 @@ export function createCoachBrief(input: {
   seriesGame: number;
   seriesLength?: 3 | 5;
   lockedChampions: string[];
+  gameLocks?: GameLockEntry[];
   simulatedChampions?: string[];
   selfScout?: boolean;
   hasHomePool?: boolean;
@@ -92,12 +94,18 @@ export function createCoachBrief(input: {
         )
         .join(', ')
     : 'No ban candidates available after the current locks.';
+  const exploitLine = plan.exploitPicks?.length
+    ? `${input.selfScout ? 'Vulnerability watch (suffered breaks / low WR)' : 'Leave open / exploit (low WR / suffered breaks)'}: ${plan.exploitPicks
+        .map((c) => `${c.champion} (${c.role}; ${c.picks}g, ${c.winRatePct}% WR${c.breakTag ? `; ${c.breakTag}` : ''})`)
+        .join(', ')}.`
+    : null;
+  const pinchBasis = plan.pinchBasis || 'winning comfort (≥3g & ≥50% WR)';
   const pinchSummary = opponent.rosterPools.length > 0 && plan.opponentPicksByRole
     ? plan.pinchRoles.length > 0
-      ? `${input.selfScout ? 'Our Fearless pinch risks' : `${opponent.name} Fearless pinch targets`} (≤2 winning comfort picks left): ${plan.pinchRoles
+      ? `${input.selfScout ? 'Our Fearless pinch risks' : `${opponent.name} Fearless pinch targets`} (≤2 left · ${pinchBasis}): ${plan.pinchRoles
           .map((role) => `${role} · ${plan.opponentPicksByRole[role].player} (${plan.opponentPicksByRole[role].provenRemaining})`)
           .join(', ')}.`
-      : `${input.selfScout ? 'Our role depth' : `${opponent.name} role depth`}: all 5 roles hold ≥3 winning comfort picks (thinnest: ${[...ROLES]
+      : `${input.selfScout ? 'Our role depth' : `${opponent.name} role depth`} (${pinchBasis}): all 5 roles hold ≥3 picks (thinnest: ${[...ROLES]
           .sort((a, b) => plan.opponentPicksByRole[a].provenRemaining - plan.opponentPicksByRole[b].provenRemaining)
           .slice(0, 2)
           .map((role) => `${role} ${plan.opponentPicksByRole[role].provenRemaining}`)
@@ -108,6 +116,20 @@ export function createCoachBrief(input: {
     const champions = slot?.champions.map((champion) => `${champion.champion} (${champion.winRatePct}% WR)`).join(', ');
     return `${role} · ${slot?.player ?? 'C9 Roster'}: ${champions || 'flex required / no remaining pool'}`;
   });
+  const byGameNote =
+    input.gameLocks && input.gameLocks.length > 0 && new Set(input.gameLocks.map((e) => e.game)).size > 1
+      ? ` (${Array.from(new Set(input.gameLocks.map((e) => e.game)))
+          .sort((a, b) => a - b)
+          .map(
+            (g) =>
+              `G${g}: ${input.gameLocks!
+                .filter((e) => e.game === g)
+                .map((e) => e.champion)
+                .join(', ')}`,
+          )
+          .join(' · ')})`
+      : '';
+  const sideSplitsLine = `Side & mid-game splits: Blue ${opponent.blueWinRatePct}% WR / Red ${opponent.redWinRatePct}% WR · 15m +1k conversion ${opponent.lead15ConversionPct != null ? `${opponent.lead15ConversionPct}% (n=${opponent.lead15Sample})` : '—'} · 15m deficit comeback ${opponent.deficit15ComebackPct != null ? `${opponent.deficit15ComebackPct}% (n=${opponent.deficit15Sample})` : '—'}.`;
   const sections: CoachBriefSection[] = [
     { heading: 'Turning-Point Diagnosis', lines: diagnosis },
     { heading: 'League-Relative Read', lines: leagueLines },
@@ -116,10 +138,12 @@ export function createCoachBrief(input: {
       heading: `Fearless G1–G${seriesLength} Plan · Active G${seriesGame}`,
       lines: [
         `Active series state: Game ${seriesGame} of ${seriesLength} (Bo${seriesLength}).`,
+        sideSplitsLine,
         'Lock = picked earlier in this series and unavailable under Fearless; bans apply only to the current game.',
-        `Manual · Burned champions: ${lockedChampions.length ? lockedChampions.join(', ') : 'None'}.`,
+        `Manual · Burned champions: ${lockedChampions.length ? `${lockedChampions.join(', ')}${byGameNote}` : 'None'}.`,
         `Simulated only: ${input.simulatedChampions?.join(', ') || 'None'}.`,
         `${input.selfScout ? 'Likely bans against us' : 'Priority target bans'}: ${banLine}`,
+        ...(exploitLine ? [exploitLine] : []),
         banBasis,
         ...(pinchSummary ? [pinchSummary] : []),
         ...(input.hasHomePool === false ? ['Cloud9 role pools unavailable.'] : ['Cloud9 role pools:', ...roleLines]),

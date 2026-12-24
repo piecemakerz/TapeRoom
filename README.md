@@ -19,8 +19,8 @@ Most LoL scouting and draft tools stop at static pre-14-minute heatmaps, win-rat
 
 **TapeRoom** connects both into one persistent broadcast workspace:
 
-1. **60-Second 2D Tactical Film Room (`14:00+`):** Streams official GRID LoL `.jsonl.zst` telemetry (10-player simultaneous `{x, y}` coordinates every ~3s, `netWorth`, `baronPowerPlays`, `forwardPercentage`, `visionScore`, 30 exact-coordinate turrets, Dragon/Baron/Elder/Tower events) to auto-cut decisive 60-second inflection clips across **5 distinct 2026 LCS Playoff teams**. Includes original memoized vector terrain, geometric role glyphs, 14-second time-decaying trails with teleport/death breaks, unambiguous `Actor ⚔ Target` kill pulses, a visualized **4,200-unit `−15s` pit setup radius ring**, 10 reachable side-lineup player inspectors with live pit distance vectors, and one-click Beat Navigation (`Setup −15s · Dragon/Baron · Break · Flip → Blue/Red · End`) on a split Blue↔Red gold reversal graph.
-2. **Break-Linked Fearless Bo3/Bo5 Counter-Draft Studio & Pinch Radar:** Keeps the 2D film mounted beside the draft board so coaches can toggle `Bo3`/`Bo5`, separate manual locks from optional simulated picks, inspect **break-linked target bans** (tagged with descriptive 2026 macro co-occurrence such as `10× Baron enabler` or `2× Dragon enabler`), monitor the 5-role **Fearless Pinch Radar** (`≥3g & ≥50% WR` comfort depth lighting up `PINCH ≤2` / `THIN 3` across both `C9 Pool` and `Opponent` views using 2026-scoped latest starters), distinguish **Cloud9 self-scout** from **opponent counter** modes, and export 1-click Markdown or clean `@media print` 1-page Coach Briefs.
+1. **60-Second 2D Tactical Film Room (`14:00+`) + 12-Team 2D Season Break Maps:** Streams official GRID LoL `.jsonl.zst` telemetry (10-player simultaneous `{x, y}` coordinates every ~3s, `netWorth`, `baronPowerPlays`, `forwardPercentage`, `visionScore`, 30 exact-coordinate turrets, Dragon/Baron/Elder/Tower events) to auto-cut decisive 60-second inflection clips across **5 distinct 2026 LCS Playoff teams**, while rendering aggregated 6-zone **2D Season Break Maps** (§4(b) safe summary, zero raw feeds) for all **7 remaining 2026 LCS profile teams** so every team gets live 2D Rift visualization. Includes original memoized vector terrain, geometric role glyphs, 14-second time-decaying trails with teleport/death breaks, unambiguous `Actor ⚔ Target` kill pulses, a visualized **4,200-unit `−15s` pit setup radius ring** (with reserved label clearance), a **3,600-unit `ISOLATED CATCH` ring** for side-lane overextensions, 10 reachable side-lineup player inspectors with live pit distance vectors, and one-click Beat Navigation (`Setup −15s · Dragon/Baron · Break · Flip → Blue/Red · End`) on a split Blue↔Red gold reversal graph.
+2. **Per-Game Fearless Bo3/Bo5 Studio, Leave Open · Exploit & Pinch Radar:** Keeps the 2D film mounted beside the draft board with **cumulative per-game `G1–G5` manual locks** (`✕ G1` / `✕ G2`), a **`+ Lock any champ`** full-pool selector, threat-weighted **break-linked enabler bans** (`Ryze 2× Dragon enabler`, `Rumble 10× Baron enabler`) strictly separated from **`Leave Open · Exploit`** opponent trap picks (`FlyQuest Sion 22.2% WR · 3× Tower breaks`, `Disguised Bard 37.5% WR · 7× Baron breaks`), the 5-role **Fearless Pinch Radar** on 14-champ 2026 rosters (with transparent adaptive thresholds for low-WR/small-sample teams), **Blue vs Red Side WR** & **15m Deficit Comeback** splits, shareable URL state (`?team&clip&view&len&g`), **Cloud9 self-scout** mode, and 1-click Markdown or clean `@media print` 1-page Coach Briefs.
 
 ---
 
@@ -40,13 +40,14 @@ Most LoL scouting and draft tools stop at static pre-14-minute heatmaps, win-rat
 
 | Check | Measured Result |
 | --- | --- |
-| Full corpus streaming pipeline (`Python 3.14` stdlib `compression.zstd`, zero pip deps) | **~40–46s** across **745 series · 1,682 valid games · 3,363 14m+ breaks** (initial MVP: `30.98s`) |
+| Full corpus streaming pipeline (`Python 3.14` stdlib `compression.zstd`, zero pip deps) | **~31.9s** across **745 series · 1,682 valid games · 3,363 14m+ breaks** |
 | Deterministic role inference (`16,820` player slots) | **99.8%** first-scuttle jungler · **100.0%** support lowest-CS · **97.3%** canonical consistency |
-| 2026 season roster scoping (`12` LCS teams) | Active 2026 teams isolated from 2025 `LTA` rosters; latest-match starting 5 prioritized across all pools |
+| 2026 season roster scoping (`12` LCS teams) | Active 2026 teams isolated from 2025 `LTA` rosters; latest-match starting 5 prioritized across 14-champ pools |
 | External match cross-check (`X04-1`, all 5 hosted 2026 LCS Playoff clips) | **5/5** distinct teams (`TL`, `LYON`, `FLY`, `SR`, `C9`) match public LCS records (`gol.gg`, `Liquipedia`, `escorenews`, `lolesports`) |
-| Time-split LCS Split 3 Playoff backtest (`n = 30` breaks — honest reporting) | Team Top-2 **66.7%** ties global Top-2 **66.7%**; tightening pit-kill radius (`3800→2600u`) shifted holdout lift from `-11.8pp` to **`+12.8pp` Top-1 (`33.3%` vs `20.5%`)** & **`+10.2pp` Top-2 (`53.3%` vs `43.1%`)** — still presented strictly as descriptive small-sample scouting |
-| Automated verification (`npm run verify` + `npm run test:e2e`) | **0** GRID leaks · **8/8** Python · **43/43** Vitest · **5/5** Playwright Chromium E2E across **7 viewports** (`1920×1080` down to `360×800`), `0` overflow, `0` console/network errors |
-| Hosted demo §4(b) compliance (`npm run check:data`) | **0** GRID raw/derived files committed · hosted pack capped at **5** curated `<=75s` excerpts across **5 teams** (`208 KB`, `<0.01%` of corpus) |
+| Full-corpus `−15s` pit setup signal (`n = 2,180` pit breaks) | `39.9%` outnumbered · `32.8%` tied · `27.3%` up (avg `−0.37` players); among **`1,465` unequal setups, `59.3%` (`869/1,465`) break on the outnumbered side** |
+| Chronological backtests (`n = 30` Playoff holdout + `n = 819` rolling 2026) | Playoff holdout (`n=30`): `+12.8pp` Lift Top-1 (`33.3%` vs `20.5%`); **Rolling 2026 (`n=819` across `191` series / `21` teams, zero same-series leakage): Lift Top-1 `25.2%` vs `25.9%` (`−0.7pp`), Top-2 `46.4%` vs `45.7%` (`+0.7pp`)** — confirming descriptive scouting framing over win prediction |
+| Automated verification (`npm run verify` + `npm run test:e2e`) | **0** GRID leaks · **11/11** Python · **47/47** Vitest · **5/5** Playwright Chromium E2E across **7 viewports** (`1920×1080` down to `360×800`), `0` overflow, `0` console/network errors |
+| Hosted demo §4(b) compliance (`npm run check:data`) | **0** GRID raw/derived files committed · hosted pack capped at **5** curated `<=95s` excerpts across **5 teams** + aggregated 12-team stats (`227 KB`, `<0.01%` of corpus) |
 
 ---
 
@@ -68,7 +69,7 @@ npm run pipeline        # ~30-40s on Python 3.14+ stdlib (Python 3.10–3.13 fal
 npm run dev             # http://127.0.0.1:5179
 
 # 5. Full verification & 7-viewport Chromium E2E
-npm run verify          # check:data + Python (8) + tsc + Vitest (43) + Vite build
+npm run verify          # check:data + Python (11) + tsc + Vitest (47) + Vite build
 npm run test:e2e        # Playwright Chromium production-preview suite (5 tests / 7 viewports)
 ```
 

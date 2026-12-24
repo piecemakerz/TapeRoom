@@ -29,6 +29,7 @@ from pipeline.turning_points import (
     _is_2026_record,
     build_break_discriminators,
     compute_league_baseline,
+    compute_pit_setup_signal,
     detect_turning_points,
     rank_break_lift,
 )
@@ -381,7 +382,7 @@ def _settle_roles_and_aggregate(
                     pp["champions"].items(),
                     key=lambda kv: (kv[1]["picks"], kv[1]["wins"]),
                     reverse=True,
-                )[:8]
+                )[:14]
             ]
             roster_pools.append(
                 {
@@ -426,6 +427,7 @@ def _settle_roles_and_aggregate(
                 "totalBreaksAgainst": total_breaks,
                 "totalBreaksCaused": sum(r["breaksCaused"].values()),
                 "breakBreakdown": break_discriminators["breakBreakdown"],
+                "breakZones": break_discriminators["breakZones"],
                 "timingBreakdown": break_discriminators["timingBreakdown"],
                 "avgPitSetupDelta": break_discriminators["avgPitSetupDelta"],
                 "avgPitSetupDeltaWhenGaining": break_discriminators["avgPitSetupDeltaWhenGaining"],
@@ -518,6 +520,99 @@ def _run_time_split_backtest(game_summaries: list[dict[str, Any]], all_clips: li
             "Rank each team's training break share minus training league share; ties by count then break type. "
             "League-expected hit rates sum training league shares of the predicted types."
         ),
+    }
+
+
+def _run_rolling_chronological_backtest(
+    all_clips: list[dict[str, Any]],
+    min_team_prior: int = 8,
+    min_global_prior: int = 50,
+) -> dict[str, Any]:
+    """Expanding-window series-level chronological backtest across all 2026 matches (zero same-series leakage)."""
+    by_series: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for clip in all_clips:
+        by_series[clip["seriesId"]].append(clip)
+
+    ordered_series = sorted(
+        by_series.items(),
+        key=lambda kv: (min(c.get("date", "") for c in kv[1]), kv[0]),
+    )
+
+    prior_breaks: dict[str, Counter[str]] = defaultdict(Counter)
+    global_breaks: Counter[str] = Counter()
+
+    evaluated = 0
+    teams_evaluated: set[str] = set()
+    series_evaluated: set[str] = set()
+    top1_hits = 0
+    top2_hits = 0
+    global_top1_hits = 0
+    global_top2_hits = 0
+    lift_top1_hits = 0
+    lift_top2_hits = 0
+    lift_top1_expected = 0.0
+    lift_top2_expected = 0.0
+
+    for sid, series_clips in ordered_series:
+        global_total = sum(global_breaks.values())
+        if global_total >= min_global_prior:
+            league_share = {bt: 100.0 * cnt / global_total for bt, cnt in global_breaks.items()}
+            g_top1 = [k for k, _ in global_breaks.most_common(1)]
+            g_top2 = [k for k, _ in global_breaks.most_common(2)]
+            for clip in series_clips:
+                if not _is_2026_record(clip.get("event", ""), clip.get("date", "")):
+                    continue
+                btid = clip["breakingTeamId"]
+                hist = prior_breaks.get(btid)
+                if not hist or sum(hist.values()) < min_team_prior:
+                    continue
+                evaluated += 1
+                teams_evaluated.add(btid)
+                series_evaluated.add(sid)
+                t_top2 = [k for k, _ in hist.most_common(2)]
+                lift_ranked = rank_break_lift(hist, league_share)
+                l_top2 = [row["breakType"] for row in lift_ranked[:2]]
+                actual = clip["breakType"]
+                if actual == t_top2[0]:
+                    top1_hits += 1
+                if actual in t_top2:
+                    top2_hits += 1
+                if actual in g_top1:
+                    global_top1_hits += 1
+                if actual in g_top2:
+                    global_top2_hits += 1
+                if actual == l_top2[0]:
+                    lift_top1_hits += 1
+                if actual in l_top2:
+                    lift_top2_hits += 1
+                lift_top1_expected += league_share.get(l_top2[0], 0.0) / 100.0
+                lift_top2_expected += sum(league_share.get(bt, 0.0) for bt in l_top2) / 100.0
+
+        # Update expanding history strictly AFTER scoring the entire series
+        for clip in series_clips:
+            prior_breaks[clip["breakingTeamId"]][clip["breakType"]] += 1
+            global_breaks[clip["breakType"]] += 1
+
+    l1_match = round(100.0 * lift_top1_hits / max(1, evaluated), 1)
+    l1_exp = round(100.0 * lift_top1_expected / max(1, evaluated), 1)
+    l2_match = round(100.0 * lift_top2_hits / max(1, evaluated), 1)
+    l2_exp = round(100.0 * lift_top2_expected / max(1, evaluated), 1)
+
+    return {
+        "splitDescription": f"Expanding series-level chronological 2026 evaluation (team prior >= {min_team_prior} breaks)",
+        "evaluatedSeries": len(series_evaluated),
+        "evaluatedBreaks": evaluated,
+        "teamsEvaluated": len(teams_evaluated),
+        "teamTop1MatchPct": round(100.0 * top1_hits / max(1, evaluated), 1),
+        "teamTop2MatchPct": round(100.0 * top2_hits / max(1, evaluated), 1),
+        "globalTop1BaselinePct": round(100.0 * global_top1_hits / max(1, evaluated), 1),
+        "globalTop2BaselinePct": round(100.0 * global_top2_hits / max(1, evaluated), 1),
+        "liftTop1MatchPct": l1_match,
+        "liftTop1LeagueExpectedPct": l1_exp,
+        "liftTop1EdgePp": round(l1_match - l1_exp, 1),
+        "liftTop2MatchPct": l2_match,
+        "liftTop2LeagueExpectedPct": l2_exp,
+        "liftTop2EdgePp": round(l2_match - l2_exp, 1),
     }
 
 
@@ -678,6 +773,8 @@ def main() -> None:
     role_metrics, profiles = _settle_roles_and_aggregate(game_summaries, all_clips)
     all_clips.sort(key=lambda c: -c["impactScore"])
     backtest = _run_time_split_backtest(game_summaries, all_clips)
+    rolling_backtest = _run_rolling_chronological_backtest(all_clips)
+    pit_setup_signal = compute_pit_setup_signal(all_clips)
     demo_clips = _select_demo_clips(all_clips, max_clips=5)
 
     elapsed = round(time.perf_counter() - t0, 2)
@@ -690,6 +787,8 @@ def main() -> None:
         "pipelineSeconds": elapsed,
         "roleVerification": role_metrics,
         "backtest": backtest,
+        "rollingBacktest": rolling_backtest,
+        "pitSetupSignal": pit_setup_signal,
     }
 
     # 1. Local full pack (gitignored: .local-data/taperoom-full.json)
@@ -731,6 +830,8 @@ def main() -> None:
         flush=True,
     )
     print(f"[pipeline] Backtest: {json.dumps(backtest)}", flush=True)
+    print(f"[pipeline] RollingBacktest: {json.dumps(rolling_backtest)}", flush=True)
+    print(f"[pipeline] PitSetupSignal: {json.dumps(pit_setup_signal)}", flush=True)
     print("[pipeline] Curated §4(b) Demo Clips:", flush=True)
     for c in demo_clips:
         print(

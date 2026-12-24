@@ -241,16 +241,25 @@ test('offers touch inspection and deliberate playback with reduced motion', asyn
   await page.close();
 });
 
-test('auto-opens Fearless Draft with live 2D jump links when selecting a profile-only team', async ({ page }) => {
+test('auto-opens Fearless Draft with aggregated 2D season break map and live jump links for profile-only teams', async ({ page }) => {
   const issues = collectBrowserIssues(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFilmRoom(page);
   await page.locator('.team-select').selectOption({ label: 'Disguised' });
   await expect(page.getByRole('heading', { name: 'Counter Disguised' })).toBeVisible();
+  await expect(page.locator('.team-break-map-stage .rift-svg')).toBeVisible();
   await expect(page.locator('.demo-cap-card')).toBeVisible();
+  await expect(page.locator('.exploit-strip')).toBeVisible();
+  await expect(page.locator('.quick-lock-select')).toBeVisible();
   await page.screenshot({ path: `${screenshotDirectory}/profile-only-1440x900.png` });
   await page.locator('.demo-jump-btn').filter({ hasText: 'LYON' }).click();
   await expect(page.locator('.rift-svg')).toBeVisible();
   await expect(page.getByRole('button', { name: '01 Break Brief' })).toHaveAttribute('aria-pressed', 'true');
+  // Verify Shopify Rebellion isolated side-lane catch overlay & tile
+  await page.locator('.team-select').selectOption({ label: 'Shopify Rebellion' });
+  await expect(page.locator('.isolated-catch-radius')).toBeVisible();
+  await expect(page.getByText('3.6k ISOLATED CATCH')).toBeVisible();
+  await expect(page.getByText('ISOLATED CATCH · TOP SIDE')).toBeVisible();
+  await page.screenshot({ path: `${screenshotDirectory}/isolated-catch-1440x900.png` });
   expect(issues).toEqual([]);
 });

@@ -6,6 +6,7 @@ import { CoachBriefActions } from '../components/CoachBriefActions';
 import { FearlessPlanner } from '../components/FearlessPlanner';
 import { GoldScrubber } from '../components/GoldScrubber';
 import { RiftCanvas } from '../components/RiftCanvas';
+import { TeamBreakMap } from '../components/TeamBreakMap';
 import {
   MAP_SIZE,
   computeFearlessPlan,
@@ -17,7 +18,15 @@ import {
 } from '../data/interpolation';
 import { computeLiftPp, formatLiftPp, pickTopLiftBreak, summarizePitSetup, timingWindowForSec } from '../lib/breakLift';
 import { createCoachBrief, selectOpponentEvidence } from '../lib/coachBrief';
-import { getHomeProfile, getSeriesLocks } from '../lib/draft';
+import {
+  collectSelectableChampions,
+  getActiveGameLocks,
+  getHomeProfile,
+  getSeriesLocks,
+  toggleGameLock,
+  trimLocksForSeriesLength,
+} from '../lib/draft';
+import { buildUrlSearch, parseUrlState } from '../lib/urlState';
 import {
   buildPlayerTelemetry,
   distanceToPit,
@@ -730,7 +739,9 @@ describe('opponent coach brief', () => {
   });
   const plan: FearlessPlanResult = {
     targetBans: [],
+    exploitPicks: [],
     hasBreakEvidence: false,
+    pinchBasis: 'winning comfort (≥3g & ≥50% WR)',
     c9PicksByRole: {
       TOP: { player: 'Top Player', champions: [{ champion: 'Gnar', picks: 4, winRatePct: 75 }], totalRemaining: 1, provenRemaining: 1, pinchLevel: 'pinch' },
       JGL: emptySlot('Jungle Player'),
@@ -1022,5 +1033,206 @@ describe('editorial studio rendering', () => {
     }));
 
     expect(markup).not.toContain('LINKED FROM 60S FILM');
+  });
+
+  it('never rewards breakSuffered in target bans, routes low-WR suffered picks to exploitPicks, and adapts Pinch Radar for low-WR teams', () => {
+    const flyStyle: TeamProfile = {
+      ...makeUiProfile('fly-style', 'FlyQuest Test'),
+      games: 30,
+      wins: 14,
+      winRatePct: 46.7,
+      topChampions: [
+        { champion: 'Ambessa', role: 'JGL', picks: 7, wins: 5, winRatePct: 71.4, bansAgainst: 21, breakContexts: { TOWER_TEMPO_COLLAPSE: { caused: 3, suffered: 1 } } },
+        { champion: 'Karma', role: 'SUP', picks: 7, wins: 5, winRatePct: 71.4, bansAgainst: 17, breakContexts: { TOWER_TEMPO_COLLAPSE: { caused: 2, suffered: 1 } } },
+        { champion: 'Jayce', role: 'TOP', picks: 7, wins: 5, winRatePct: 71.4, bansAgainst: 9, breakContexts: { TOWER_TEMPO_COLLAPSE: { caused: 3, suffered: 2 } } },
+        { champion: 'Orianna', role: 'MID', picks: 5, wins: 4, winRatePct: 80.0, bansAgainst: 14, breakContexts: { TOWER_TEMPO_COLLAPSE: { caused: 0, suffered: 1 } } },
+        { champion: 'Ezreal', role: 'BOT', picks: 9, wins: 6, winRatePct: 66.7, bansAgainst: 3, breakContexts: { TOWER_TEMPO_COLLAPSE: { caused: 3, suffered: 3 } } },
+        { champion: 'Aurora', role: 'MID', picks: 5, wins: 3, winRatePct: 60.0, bansAgainst: 2, breakContexts: { TOWER_TEMPO_COLLAPSE: { caused: 2, suffered: 0 } } },
+        { champion: 'Sion', role: 'TOP', picks: 9, wins: 2, winRatePct: 22.2, bansAgainst: 0, breakContexts: { TOWER_TEMPO_COLLAPSE: { caused: 0, suffered: 3 } } },
+        { champion: 'Rumble', role: 'TOP', picks: 8, wins: 2, winRatePct: 25.0, bansAgainst: 7, breakContexts: { TOWER_TEMPO_COLLAPSE: { caused: 0, suffered: 2 } } },
+      ],
+    };
+    const res = computeFearlessPlan(flyStyle, c9Profile, new Set(), 'TOWER_TEMPO_COLLAPSE');
+    const banChamps = res.targetBans.map((b) => b.champion);
+    expect(banChamps).not.toContain('Sion');
+    expect(banChamps).not.toContain('Rumble');
+    expect(res.targetBans.every((b) => !b.breakTag || b.breakTag.includes('enabler'))).toBe(true);
+    expect(res.exploitPicks.map((e) => e.champion)).toEqual(['Sion', 'Rumble']);
+    expect(res.exploitPicks[0].breakTag).toBe('3× Tower breaks');
+
+    const lowWrTeam: TeamProfile = {
+      ...makeUiProfile('low-wr', 'Rebellion Test'),
+      games: 30,
+      wins: 6,
+      winRatePct: 20.0,
+      rosterPools: [
+        {
+          playerId: 'p-top',
+          name: 'Fudge',
+          role: 'TOP',
+          games: 30,
+          champions: [
+            { champion: 'Rumble', picks: 6, wins: 2, winRatePct: 33.3 },
+            { champion: 'Gnar', picks: 4, wins: 1, winRatePct: 25.0 },
+            { champion: 'Sion', picks: 4, wins: 1, winRatePct: 25.0 },
+            { champion: "K'Sante", picks: 4, wins: 1, winRatePct: 25.0 },
+          ],
+        },
+      ],
+    };
+    const lowPlan = computeFearlessPlan(lowWrTeam, c9Profile, new Set());
+    expect(lowPlan.pinchBasis).toContain('low-WR team');
+    expect(lowPlan.opponentPicksByRole.TOP.provenRemaining).toBe(4);
+    expect(lowPlan.opponentPicksByRole.TOP.pinchLevel).toBe('deep');
+  });
+
+  it('reserves the 4.2k setup-zone label area so overlapping champion labels yield cleanly', () => {
+    // Place Lulu right above the bottom rim of Baron's 4.2k setup zone (sx≈197, labelY≈331 -> y≈6725)
+    const setupOverlapClip = {
+      ...clip,
+      roster: [{ ...clip.roster[0], id: 'lulu-1', side: 'blue' as const, champion: 'Lulu', role: 'SUP' as const }],
+      frames: clip.frames.map((frame) => ({
+        ...frame,
+        p: [['lulu-1', 'b', 4936, 7250, 1, 0, 0]] as ClipFrame['p'],
+      })),
+    };
+    const markup = renderToStaticMarkup(createElement(RiftCanvas, {
+      clip: setupOverlapClip,
+      currentTime: clip.inflectionSec - 15,
+      showTrails: false,
+      showNames: true,
+      showZones: true,
+      onToggleTrails: () => undefined,
+      onToggleNames: () => undefined,
+      onToggleZones: () => undefined,
+    }));
+    expect(markup).toContain('4.2k SETUP ZONE · −15s');
+    // Champion label either shifted above token (y < 300) or yielded, never sitting on labelY (~331)
+    const luluMatch = markup.match(/<text[^>]*y="([^"]+)"[^>]*class="champion-label"[^>]*>Lulu<\/text>/);
+    if (luluMatch) {
+      expect(Math.abs(Number(luluMatch[1]) - 331)).toBeGreaterThan(20);
+    }
+  });
+
+  it('renders the 12-team aggregated 2D season break map and isolated side-lane catch overlays', () => {
+    const profileMapMarkup = renderToStaticMarkup(createElement(TeamBreakMap, {
+      team: {
+        ...opponent,
+        totalBreaksAgainst: 12,
+        breakZones: [
+          { zone: 'BARON_PIT', label: 'Baron Pit', count: 7, sharePct: 58.3, avgGoldSwing: -3900 },
+          { zone: 'TOP_SIDE', label: 'Top Side', count: 5, sharePct: 41.7, avgGoldSwing: -3100 },
+        ],
+      },
+      teamsWithClips: [opponent],
+      allClips: [clip],
+      clipCountByTeam: new Map([[opponent.teamId, 1]]),
+      validGames: 1682,
+      onJumpTeam: () => undefined,
+    }));
+    expect(profileMapMarkup).toContain('LOW n=12');
+    expect(profileMapMarkup).toContain('BARON');
+    expect(profileMapMarkup).toContain('TOP SIDE');
+    expect(profileMapMarkup).toContain('§4(B) SAFE SUMMARY');
+
+    const isoClip: TurningPointClip = {
+      ...clip,
+      breakType: 'SIDE_LANE_OVEREXTENSION',
+      breakLabel: 'Side-Lane Catch & Cascade',
+      geoMeta: { focusPit: null, isolatedAt: [2744, 12613], laneSide: 'TOP', nearestAllyDist: 5100 },
+    };
+    const isoCanvas = renderToStaticMarkup(createElement(RiftCanvas, {
+      clip: isoClip,
+      currentTime: isoClip.inflectionSec,
+      showTrails: false,
+      showNames: false,
+      showZones: true,
+      onToggleTrails: () => undefined,
+      onToggleNames: () => undefined,
+      onToggleZones: () => undefined,
+    }));
+    expect(isoCanvas).toContain('3.6k ISOLATED CATCH');
+
+    const isoDiag = renderToStaticMarkup(createElement(BreakDiagnosis, {
+      clip: isoClip,
+      breakingProfile: opponent,
+      targetBans: plan.targetBans,
+      onJumpToEvent: () => undefined,
+      onOpenFearlessPlan: () => undefined,
+    }));
+    expect(isoDiag).toContain('ISOLATED CATCH · TOP SIDE');
+    expect(isoDiag).toContain('5.1k u to ally');
+    expect(isoDiag).not.toContain('No −15s pit setup counts');
+  });
+
+  it('tracks cumulative per-game Fearless locks, full-pool quick lock, side splits, and URL state sync', () => {
+    let locks = toggleGameLock({}, 'Azir', 1);
+    locks = toggleGameLock(locks, 'Ryze', 2);
+    locks = toggleGameLock(locks, 'Orianna', 4);
+    expect(getActiveGameLocks(locks, 1)).toEqual([{ champion: 'Azir', game: 1 }]);
+    expect(getActiveGameLocks(locks, 2)).toEqual([
+      { champion: 'Azir', game: 1 },
+      { champion: 'Ryze', game: 2 },
+    ]);
+    expect(getActiveGameLocks(locks, 4).map((e) => e.champion)).toEqual(['Azir', 'Ryze', 'Orianna']);
+
+    // Unlocking G1 champion from G2 removes it cleanly
+    const unlocked = toggleGameLock(locks, 'Azir', 2);
+    expect(getActiveGameLocks(unlocked, 2)).toEqual([{ champion: 'Ryze', game: 2 }]);
+
+    // Bo5 -> Bo3 trims G4/G5 locks
+    const trimmed = trimLocksForSeriesLength(locks, 3);
+    expect(getActiveGameLocks(trimmed, 3).map((e) => e.champion)).toEqual(['Azir', 'Ryze']);
+
+    const selectable = collectSelectableChampions(opponent, c9Profile, new Set(['Azir']));
+    expect(selectable).toContain('Syndra');
+    expect(selectable).not.toContain('Azir');
+
+    const parsed = parseUrlState('?team=47351&clip=3000374-g4-tp1&view=planner&len=3&g=2');
+    expect(parsed).toEqual({
+      teamId: '47351',
+      clipId: '3000374-g4-tp1',
+      view: 'planner',
+      seriesLength: 3,
+      seriesGame: 2,
+    });
+    expect(buildUrlSearch({ teamId: '47351', clipId: 'c1', view: 'planner', seriesLength: 3, seriesGame: 2 }))
+      .toBe('?team=47351&clip=c1&view=planner&len=3&g=2');
+
+    const plannerHtml = renderToStaticMarkup(createElement(FearlessPlanner, {
+      ...simulationOff,
+      teams: [opponent, c9Profile],
+      clips: [clip],
+      selectedTeamId: opponent.teamId,
+      plan,
+      seriesGame: 2,
+      lockedChampions: ['Azir', 'Ryze'],
+      gameLocks: [
+        { champion: 'Azir', game: 1 },
+        { champion: 'Ryze', game: 2 },
+      ],
+      onWatchClip: () => undefined,
+      onLockedChampionsChange: () => undefined,
+      onSeriesGameChange: () => undefined,
+    }));
+    expect(plannerHtml).toContain('Blue vs Red Side WR');
+    expect(plannerHtml).toContain('Deficit comeback:');
+    expect(plannerHtml).toContain('Quick lock any champion for G2');
+    expect(plannerHtml).toContain('lock-game-tag">G1</span>');
+
+    const brief = createCoachBrief({
+      opponent,
+      clip,
+      plan,
+      seriesGame: 2,
+      lockedChampions: ['Azir', 'Ryze'],
+      gameLocks: [
+        { champion: 'Azir', game: 1 },
+        { champion: 'Ryze', game: 2 },
+      ],
+      licenseNotice: 'GRID',
+    });
+    expect(brief.markdown).toContain('G1: Azir · G2: Ryze');
+    expect(brief.markdown).toContain('Blue 50% WR / Red 50% WR');
   });
 });

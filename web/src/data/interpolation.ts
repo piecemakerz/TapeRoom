@@ -215,8 +215,10 @@ export interface RolePoolSlot {
 
 export interface FearlessPlanResult {
   targetBans: TargetBanCandidate[];
+  exploitPicks: TargetBanCandidate[];
   activeBreakShort?: string;
   hasBreakEvidence: boolean;
+  pinchBasis: string;
   c9PicksByRole: Record<Role, RolePoolSlot>;
   opponentPicksByRole: Record<Role, RolePoolSlot>;
   pinchRoles: Role[];
@@ -234,12 +236,41 @@ const BREAK_TAG_NOUN: Record<string, string> = {
   MID_GAME_SKIRMISH_FLIP: 'Fight',
 };
 
+function comfortRuleForTeam(profile: TeamProfile | undefined): {
+  label: string;
+  matches: (champ: { picks: number; winRatePct: number }) => boolean;
+} {
+  if (!profile || (profile.games >= 15 && profile.winRatePct >= 40)) {
+    return {
+      label: 'winning comfort (≥3g & ≥50% WR)',
+      matches: (c) => c.picks >= 3 && c.winRatePct >= 50,
+    };
+  }
+  if (profile.games >= 15) {
+    return {
+      label: 'active pool (≥3g · low-WR team)',
+      matches: (c) => c.picks >= 3,
+    };
+  }
+  if (profile.games >= 8) {
+    return {
+      label: 'played pool (≥2g · small sample)',
+      matches: (c) => c.picks >= 2,
+    };
+  }
+  return {
+    label: 'played pool (≥1g · small sample)',
+    matches: (c) => c.picks >= 1,
+  };
+}
+
 function buildRolePoolMap(
   profile: TeamProfile | undefined,
   lockedChampions: Set<string>,
   fallbackName: string,
 ): Record<Role, RolePoolSlot> {
   const byRole = {} as Record<Role, RolePoolSlot>;
+  const rule = comfortRuleForTeam(profile);
   for (const role of ALL_ROLES) {
     const pool = profile?.rosterPools.find((rp) => rp.role === role);
     if (!pool) {
@@ -253,7 +284,7 @@ function buildRolePoolMap(
       continue;
     }
     const unlocked = pool.champions.filter((c) => !lockedChampions.has(c.champion));
-    const provenRemaining = unlocked.filter((c) => c.picks >= 3 && c.winRatePct >= 50).length;
+    const provenRemaining = unlocked.filter(rule.matches).length;
     const pinchLevel: RolePoolSlot['pinchLevel'] =
       provenRemaining <= 2 ? 'pinch' : provenRemaining === 3 ? 'thin' : 'deep';
     byRole[role] = {
@@ -290,49 +321,64 @@ export function computeFearlessPlan(
     const ctx = activeBreakType ? c.breakContexts?.[activeBreakType] : undefined;
     const breakCaused = ctx?.caused ?? 0;
     const breakSuffered = ctx?.suffered ?? 0;
-    let breakTag: string | undefined;
-    if (breakNoun && (breakCaused > 0 || breakSuffered > 0)) {
-      if (breakCaused >= 2) {
-        breakTag = `${breakCaused}× ${breakNoun} enabler`;
-      } else if (breakCaused === 1 && breakSuffered >= 1) {
-        breakTag = `${breakCaused}+/${breakSuffered}− ${breakNoun}`;
-      } else if (breakCaused === 1) {
-        breakTag = `1× ${breakNoun} enabler`;
-      } else if (breakSuffered >= 2) {
-        breakTag = `${breakSuffered}× ${breakNoun} breaks`;
-      }
-    }
+    const breakTag = breakNoun && breakCaused > 0 ? `${breakCaused}× ${breakNoun} enabler` : undefined;
     return { ...c, breakCaused, breakSuffered, breakTag };
   });
 
-  // Rank target bans by picks + bansAgainst + WR + descriptive co-occurrence in active break type
+  // Rank target bans by winning threat + bans against + enabler co-occurrence (never boost suffered breaks)
+  const threatScore = (c: TargetBanCandidate) => {
+    const wrAdj = c.winRatePct >= 55 ? 4 : c.winRatePct < 35 ? -6 : c.winRatePct < 45 ? -2 : 0;
+    return (
+      c.wins * 3.0 +
+      c.picks * 0.6 +
+      c.bansAgainst * 1.5 +
+      wrAdj +
+      c.breakCaused * 2.5 -
+      c.breakSuffered * 0.4
+    );
+  };
+
   const targetBans = [...enriched]
-    .sort((a, b) => {
-      const scoreA =
-        a.picks * 2.2 +
-        a.bansAgainst * 1.4 +
-        (a.winRatePct >= 55 ? 4 : 0) +
-        a.breakCaused * 2.5 +
-        a.breakSuffered * 0.8;
-      const scoreB =
-        b.picks * 2.2 +
-        b.bansAgainst * 1.4 +
-        (b.winRatePct >= 55 ? 4 : 0) +
-        b.breakCaused * 2.5 +
-        b.breakSuffered * 0.8;
-      return scoreB - scoreA;
-    })
+    .sort((a, b) => threatScore(b) - threatScore(a))
     .slice(0, 6);
+
+  const banNames = new Set(targetBans.map((b) => b.champion));
+  const exploitPicks: TargetBanCandidate[] = enriched
+    .filter(
+      (c) =>
+        !banNames.has(c.champion) &&
+        c.picks >= 3 &&
+        ((c.winRatePct < 45 && c.bansAgainst <= 8) ||
+          (c.breakSuffered >= 3 && c.breakSuffered > c.breakCaused && c.winRatePct <= 55)),
+    )
+    .sort(
+      (a, b) =>
+        b.breakSuffered * 3 +
+        (50 - b.winRatePct) * 0.25 +
+        b.picks * 0.5 -
+        (a.breakSuffered * 3 + (50 - a.winRatePct) * 0.25 + a.picks * 0.5),
+    )
+    .slice(0, 2)
+    .map((c) => ({
+      ...c,
+      breakTag:
+        breakNoun && c.breakSuffered >= 2
+          ? `${c.breakSuffered}× ${breakNoun} breaks`
+          : `${c.winRatePct}% WR`,
+    }));
 
   const hasBreakEvidence = targetBans.some((b) => Boolean(b.breakTag));
   const c9PicksByRole = buildRolePoolMap(c9Profile, lockedChampions, 'C9 Roster');
   const opponentPicksByRole = buildRolePoolMap(opponent, lockedChampions, opponent.name);
   const pinchRoles = ALL_ROLES.filter((role) => opponentPicksByRole[role].pinchLevel === 'pinch');
+  const pinchBasis = comfortRuleForTeam(opponent).label;
 
   return {
     targetBans,
+    exploitPicks,
     activeBreakShort,
     hasBreakEvidence,
+    pinchBasis,
     c9PicksByRole,
     opponentPicksByRole,
     pinchRoles,

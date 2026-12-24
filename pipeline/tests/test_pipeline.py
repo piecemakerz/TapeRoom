@@ -393,6 +393,104 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(set(breaking_teams)), 5)
         self.assertEqual(breaking_teams.count("Cloud9 Kia"), 1)
 
+    def test_pre_inflection_opening_kill_is_included_in_event_summary(self) -> None:
+        from pipeline.grid_reader import ExtractedGame
+        from pipeline.turning_points import detect_turning_points
+
+        frames = []
+        for idx, t in enumerate(range(1740, 1890, 5)):
+            bg = 46000 if t < 1815 else 46000
+            rg = 43500 if t < 1815 else 43500 + (t - 1815) * 80
+            players = [
+                ["b1", "b", 7200.0, 7200.0, 1 if t < 1814 else 0, 0, 1 if t >= 1814 else 0],
+                ["b2", "b", 7300.0, 7300.0, 1, 0, 0],
+                ["b3", "b", 7400.0, 7400.0, 1, 0, 0],
+                ["b4", "b", 7500.0, 7500.0, 1, 0, 0],
+                ["b5", "b", 7600.0, 7600.0, 1, 0, 0],
+                ["r1", "r", 7250.0, 7250.0, 1, 1 if t >= 1814 else 0, 0],
+                ["r2", "r", 7350.0, 7350.0, 1, 0, 0],
+                ["r3", "r", 7450.0, 7450.0, 1, 0, 0],
+                ["r4", "r", 7550.0, 7550.0, 1, 0, 0],
+                ["r5", "r", 7650.0, 7650.0, 1, 0, 0],
+            ]
+            frames.append({"t": t, "bg": bg, "rg": rg, "bv": 120.0, "rv": 130.0, "bf": 30.0, "rf": 35.0, "p": players})
+
+        events = [
+            {"t": 1814, "kind": "KILL", "teamId": "t-red", "side": "red", "actorId": "r1", "actorName": "R1", "actorChamp": "Kha'Zix", "targetId": "b1", "targetName": "B1", "targetChamp": "Gnar", "x": 7200.0, "y": 7200.0},
+            {"t": 1829, "kind": "KILL", "teamId": "t-red", "side": "red", "actorId": "r2", "actorName": "R2", "actorChamp": "Sylas", "targetId": "b2", "targetName": "B2", "targetChamp": "Yunara", "x": 7300.0, "y": 7300.0},
+            {"t": 1831, "kind": "KILL", "teamId": "t-red", "side": "red", "actorId": "r2", "actorName": "R2", "actorChamp": "Sylas", "targetId": "b3", "targetName": "B3", "targetChamp": "Lulu", "x": 7400.0, "y": 7400.0},
+            {"t": 1833, "kind": "KILL", "teamId": "t-red", "side": "red", "actorId": "r2", "actorName": "R2", "actorChamp": "Sylas", "targetId": "b4", "targetName": "B4", "targetChamp": "Aurora", "x": 7500.0, "y": 7500.0},
+            {"t": 1837, "kind": "KILL", "teamId": "t-red", "side": "red", "actorId": "r1", "actorName": "R1", "actorChamp": "Kha'Zix", "targetId": "b5", "targetName": "B5", "targetChamp": "Skarner", "x": 7600.0, "y": 7600.0},
+        ]
+        game = ExtractedGame(
+            series_id="s-open",
+            game_id="g-open",
+            game_number=2,
+            session=1,
+            event="LCS - Split 3 2026",
+            stage="Playoffs",
+            started_at="2026-10-03T20:00:00Z",
+            patch="16.17",
+            duration_sec=1885,
+            winner_team_id="t-red",
+            teams={
+                "blue": {"teamId": "t-blue", "name": "Cloud9 Kia", "side": "blue", "won": False, "players": [{"playerId": f"b{i}", "name": f"B{i}", "champion": c, "role": r} for i, (c, r) in enumerate([("Gnar", "TOP"), ("Skarner", "JGL"), ("Aurora", "MID"), ("Yunara", "BOT"), ("Lulu", "SUP")], start=1)]},
+                "red": {"teamId": "t-red", "name": "LYON", "side": "red", "won": True, "players": [{"playerId": f"r{i}", "name": f"R{i}", "champion": c, "role": r} for i, (c, r) in enumerate([("Rumble", "TOP"), ("Kha'Zix", "JGL"), ("Sylas", "MID"), ("Jhin", "BOT"), ("Nautilus", "SUP")], start=1)]},
+            },
+            draft_actions=[],
+            frames=frames,
+            events=events,
+            towers=[],
+        )
+        clips = detect_turning_points(game, max_per_game=1)
+        self.assertEqual(len(clips), 1)
+        self.assertIn("5-0 fight", clips[0]["eventSummary"])
+
+    def test_break_zones_aggregate_six_schematic_zones_without_raw_coords(self) -> None:
+        from pipeline.turning_points import build_break_discriminators, compute_league_baseline
+
+        clips = [
+            {"breakType": "BARON_SETUP_COLLAPSE", "inflectionSec": 1500, "goldSwingBreaking": -3800, "breakingSide": "blue", "gainingSide": "red", "geoMeta": {"focusPit": "BARON", "blueSetupCount": 2, "redSetupCount": 4}},
+            {"breakType": "SIDE_LANE_OVEREXTENSION", "inflectionSec": 1170, "goldSwingBreaking": -3200, "breakingSide": "red", "gainingSide": "blue", "geoMeta": {"focusPit": None, "isolatedAt": [2744, 12613]}},
+            {"breakType": "TOWER_TEMPO_COLLAPSE", "inflectionSec": 1860, "goldSwingBreaking": -5000, "breakingSide": "red", "gainingSide": "blue", "geoMeta": {"focusPit": None, "towersFallen": 4}},
+        ]
+        baseline = compute_league_baseline(clips)
+        disc = build_break_discriminators(clips, [], baseline)
+        zones = {z["zone"]: z for z in disc["breakZones"]}
+        self.assertEqual(set(zones.keys()), {"BARON_PIT", "TOP_SIDE", "TOWER_LANE"})
+        self.assertAlmostEqual(sum(z["sharePct"] for z in disc["breakZones"]), 100.0, delta=0.2)
+        for z in disc["breakZones"]:
+            self.assertNotIn("isolatedAt", z)
+
+    def test_pit_setup_signal_and_rolling_backtest_avoid_same_series_leakage(self) -> None:
+        from pipeline.build import _run_rolling_chronological_backtest
+        from pipeline.turning_points import compute_pit_setup_signal
+
+        pit_clips = [
+            {"breakType": "BARON_SETUP_COLLAPSE", "breakingSide": "blue", "goldSwingBreaking": -4000, "geoMeta": {"focusPit": "BARON", "blueSetupCount": 2, "redSetupCount": 4}},
+            {"breakType": "BARON_SETUP_COLLAPSE", "breakingSide": "blue", "goldSwingBreaking": -3000, "geoMeta": {"focusPit": "BARON", "blueSetupCount": 3, "redSetupCount": 3}},
+            {"breakType": "DRAGON_SOUL_THROW", "breakingSide": "red", "goldSwingBreaking": -2000, "geoMeta": {"focusPit": "DRAGON", "blueSetupCount": 3, "redSetupCount": 4}},
+        ]
+        sig = compute_pit_setup_signal(pit_clips)
+        self.assertEqual(sig["pitBreakSample"], 3)
+        self.assertEqual(sig["outnumberedCount"], 1)
+        self.assertEqual(sig["tiedCount"], 1)
+        self.assertEqual(sig["outnumberingCount"], 1)
+        self.assertEqual(sig["outnumberedGivenUnequalPct"], 50.0)
+
+        # Two clips in the same series s3 should not count each other as prior history
+        rolling_clips = [
+            {"seriesId": "s1", "date": "2026-01-10", "event": "LCS 2026", "breakingTeamId": "t1", "breakType": "BARON_SETUP_COLLAPSE"},
+            {"seriesId": "s2", "date": "2026-01-12", "event": "LCS 2026", "breakingTeamId": "t1", "breakType": "BARON_SETUP_COLLAPSE"},
+            {"seriesId": "s3", "date": "2026-01-15", "event": "LCS 2026", "breakingTeamId": "t1", "breakType": "DRAGON_SOUL_THROW"},
+            {"seriesId": "s3", "date": "2026-01-15", "event": "LCS 2026", "breakingTeamId": "t1", "breakType": "DRAGON_SOUL_THROW"},
+        ]
+        rb = _run_rolling_chronological_backtest(rolling_clips, min_team_prior=2, min_global_prior=2)
+        self.assertEqual(rb["evaluatedBreaks"], 2)
+        self.assertEqual(rb["evaluatedSeries"], 1)
+        # Prior only had BARON_SETUP_COLLAPSE (never saw s3's first DRAGON), so both s3 DRAGON clips miss Top-1
+        self.assertEqual(rb["teamTop1MatchPct"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

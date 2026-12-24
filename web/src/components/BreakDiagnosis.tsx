@@ -52,7 +52,7 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
 }) => {
   const banBasis = formatBanBasis(activeBreakShort, hasBreakEvidence);
   const keyEvents = dedupeObjectiveEvents(clip.events)
-    .filter((event) => event.kind !== 'KILL' || event.t >= clip.inflectionSec)
+    .filter((event) => event.kind !== 'KILL' || event.t >= clip.inflectionSec - 5)
     .sort((a, b) => a.t - b.t);
   const currentBreak = breakingProfile?.breakBreakdown.find((row) => row.breakType === clip.breakType);
   const topLiftBreak = breakingProfile ? pickTopLiftBreak(breakingProfile.breakBreakdown) : null;
@@ -116,11 +116,11 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
 
           <div className="evidence-tiles">
             <div className="evidence-tile">
-              <span className="tile-label mono">
-                {pitSetup ? `${pitSetup.focusPit} −15s (${formatClock(clip.inflectionSec - 15)})` : 'PIT SETUP −15s'}
-              </span>
               {pitSetup ? (
                 <>
+                  <span className="tile-label mono">
+                    {`${pitSetup.focusPit} −15s (${formatClock(clip.inflectionSec - 15)})`}
+                  </span>
                   <strong className="tile-value mono">
                     <span className="blue">● {clip.geoMeta.blueSetupCount}</span>
                     <span className="tile-vs">vs</span>
@@ -128,8 +128,34 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
                   </strong>
                   <span className="tile-sub">{clip.blueTeam.name} vs {clip.redTeam.name}</span>
                 </>
+              ) : clip.geoMeta.isolatedAt ? (
+                <>
+                  <span className="tile-label mono">
+                    {`ISOLATED CATCH · ${clip.geoMeta.laneSide ?? (clip.geoMeta.isolatedAt[0] < clip.geoMeta.isolatedAt[1] ? 'TOP' : 'BOT')} SIDE`}
+                  </span>
+                  <strong className="tile-value mono">
+                    {clip.geoMeta.nearestAllyDist != null
+                      ? `${(clip.geoMeta.nearestAllyDist / 1000).toFixed(1)}k u to ally`
+                      : 'Deep side lane'}
+                  </strong>
+                  <span className="tile-sub">3.6k u isolation zone · {clip.eventSummary || 'Overextended catch'}</span>
+                </>
+              ) : clip.geoMeta.towersFallen ? (
+                <>
+                  <span className="tile-label mono">TOWER CASCADE</span>
+                  <strong className="tile-value mono">
+                    {clip.geoMeta.towersFallen} {clip.geoMeta.towersFallen === 1 ? 'Tower' : 'Towers'} fallen
+                  </strong>
+                  <span className="tile-sub">{clip.eventSummary || 'Objective tempo collapse'}</span>
+                </>
               ) : (
-                <span className="tile-sub">No −15s pit setup counts</span>
+                <>
+                  <span className="tile-label mono">WINDOW TEMPO</span>
+                  <strong className="tile-value mono">{clip.eventSummary || 'Mid/late swing'}</strong>
+                  <span className="tile-sub">
+                    {formatClock(clip.inflectionSec)} break · {formatGoldShort(clip.goldSwingBreaking)}
+                  </span>
+                </>
               )}
             </div>
 

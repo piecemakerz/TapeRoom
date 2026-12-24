@@ -48,6 +48,17 @@
   - Role checks unchanged: `99.8%` first-scuttle jungler, `100.0%` support-lowest-CS, `97.3%` canonical role agreement (`16,820` slots).
 - **Honest interpretation:** Eliminating the `3800`-unit mid-river misclassification removed label noise that had previously collapsed diverse team breaks into generic Baron counts. Even with positive holdout lift (`+12.8pp` Top-1, `+10.2pp` Top-2), `n=30` remains a small single-playoff sample, so TapeRoom continues to present break shares and lift strictly as descriptive scouting context rather than a win-prediction oracle.
 
+### X02 Follow-up 3 — Full-Corpus `-15s` Pit Setup Signal & Rolling 2026 Multi-Team Backtest (2026-12-23, D15)
+
+- **Trigger & scope:** Expanded `pipeline/build.py` to evaluate two full-corpus large-sample checks while leaving the `n=30` LCS Split 3 Playoff holdout intact:
+  1. **`pitSetupSignal` across all parsed pit breaks (`n = 2,180` across `1,682` valid games):** Exact breakdown of `-15s` headcount inside the 4,200-unit pit zone (`outnumbered` / `tied` / `outnumbering`), conditional outnumbered break rate among unequal setups, and post-break gold swing comparison.
+  2. **`rollingBacktest` across all 2026 series (`n = 819` breaks · `191` series · `21` teams):** Strict series-level expanding chronological evaluation (training only on strictly earlier series with `>= 8` prior team breaks and `>= 50` global breaks; zero same-series leakage).
+- **Observed results (`python -m pipeline.build`, `31.89s`, `745` series · `1,682` valid games · `3,363` breaks · `demo-pack.json` `226 KB`):**
+  - **Full-corpus `-15s` pit setup asymmetry (`n = 2,180`):** `39.9%` outnumbered (`869`), `32.8%` tied (`715`), `27.3%` outnumbering (`596`), average breaking delta **`-0.37` players**. Conditional on unequal `-15s` staging (`n = 1,465`), **`59.3%` (`869/1,465`) break on the outnumbered side** (`40.7%` when up in numbers). Post-break gold swing is virtually identical (`-3,119G` outnumbered vs `-3,130G` not outnumbered).
+  - **Rolling 2026 chronological backtest (`n = 819` breaks / `191` series / `21` teams):** Team Top-1 `38.0%` vs Global Top-1 `39.4%`; Team Top-2 `66.3%` vs Global Top-2 `68.5%`; **Lift Top-1 `25.2%` vs `25.9%` expected (`-0.7pp`)**; **Lift Top-2 `46.4%` vs `45.7%` expected (`+0.7pp`)**.
+  - **LCS Split 3 Playoff holdout (`n = 30`, unchanged):** Lift Top-1 `33.3%` vs `20.5%` expected (`+12.8pp`), Lift Top-2 `53.3%` vs `43.1%` expected (`+10.2pp`).
+- **Honest interpretation:** The large-sample rolling 2026 evaluation (`n = 819`) shows that coarse 5-class break-type lift does **not** beat league baselines predictively across a full multi-region season (`-0.7pp` Top-1, `+0.7pp` Top-2) — confirming that TapeRoom is right to frame team break profiles and lift strictly as **descriptive film-study diagnostics** rather than a win-prediction oracle. Conversely, the full-corpus `-15s` staging signal across `1,465` unequal objective setups (**`59.3%` outnumbered breaks**, `869` vs `596`, avg delta `-0.37` players) empirically grounds TapeRoom's core `Setup −15s` 4,200-unit 2D tactical ring.
+
 ---
 
 ## X03 — Optional external cold test (uncollected)
@@ -74,10 +85,9 @@
   - *정직한 범위 한계:* 위 검증은 공개 경기 기록(날짜·승패·경기 시간·10인 조합·종료/역전 시점)과의 교차 대조이며, 인간 분석가의 영상 프레임 단위 전수 시청 및 무음 30초 영상 검토는 영상 제작 후 X04-3에서 수행한다.
 - **X04-2 `300×200px` Squint Test 결과 (2026-12-21 KST · PASS):**
   - 초기 검수: 기존 `devpost-cover-3x2.png`(`1500×1000`) 및 `film-room-1440x900.png` 축소 검증 PASS.
-  - **D11 재검수 (2026-12-21 KST · PASS):** D09/D10 반영 후 재생성한 `devpost-cover-3x2.png`(`1500×1000`)와 `youtube-thumb-16x9.png`(`1920×1080`)를 `300×200px`로 축소 검수: `TapeRoom` 로고·`40h LoL VODs → 60s 2D Replay → Fearless Bans`·`DRAGON · 3v5 @ −15s`·`−5.0k GOLD` (`RED BASE` 비겹침)·`4.2k SETUP ZONE` 원·Blue↔Red 골드 역전 곡선·`LINKED BANS` 3종이 축소 상태에서 즉각 식별됨을 확인.
-- **X04-4 비로그인 시크릿 창 3-클릭 라이브 배포 검증 (2026-12-21 KST · PASS):**
-  - 실제 공개 GitHub Pages URL(`https://piecemakerz.github.io/TapeRoom/`, 배포 커밋 `b31c47f`, Actions run `50807527315` `success`)을 비로그인 격리 Chromium 컨텍스트(`1440×900` 및 `390×844`)에서 직접 검증:
-  - 페이지 HTTP `200`, `./demo-pack.json` HTTP `200`, 콘솔·페이지·네트워크 오류 `0건`, 데스크톱/모바일 가로 넘침 `0px`.
-  - 실제 3-클릭 여정 통과: (1) 좌측 라인업 `Annie` 클릭 → `Annie MID Player APA K/D 1/1 Status Alive To BARON 3.8k units` 표시, (2) `Open Fearless Draft →` · `G2` · 2개 수동 잠금(`2 locked · 2 manual`), (3) 프로필 전용 팀 `LYON` 선택 → `Counter LYON` 자동 전환 및 §4(b) 안내 카드 노출 → `▶ Team Liquid Alienware` 1-클릭 복귀 정상 동작.
+  - **D11 재검수 (2026-12-21 KST · PASS):** D09/D10 반영 후 재생성한 `devpost-cover-3x2.png`(`1500×1000`)와 `youtube-thumb-16x9.png`(`1920×1080`) 축소 검수 PASS.
+  - **D16 재검수 (2026-12-25 KST · PASS):** P0+P1(`D12–D15`) 반영 후 재생성한 7종 자산 전체 육안 검수 + `300×200px` Squint Test PASS — `LINKED BANS`가 `Ryze 2× / Lee Sin 1× / Seraphine 1× Dragon enabler`로 교정되었고, Slide 2 `LYON` 바론 `4.2k SETUP ZONE`의 `Lulu` 라벨 겹침 제거 및 Slide 3 좌·우 `FlyQuest G2` 1:1 일치 확인.
+- **X04-4 비로그인 시크릿 창 3-클릭 라이브 배포 검증 (2026-12-21 KST `b31c47f` PASS · `D12–D16` 푸시 후 재검증 예정):**
+  - 기존 배포 커밋 `b31c47f`(Actions run `50807527315`)에서 비로그인 Chromium(`1440×900`, `390×844`) HTTP `200`, 오류 `0건`, 가로 넘침 `0px` 및 3-클릭 여정 통과 확인. *(참고: `D09` 이후 기본 클립이 `Team Liquid Alienware`로 바뀌고 `LYON`도 2D 클립 보유 팀으로 승격되었으므로, `D12–D16` 푸시·배포 완료 직후 최신 라이브 URL에서 12팀 2D 맵·`Leave Open · Exploit`·세트별 잠금 기준으로 재검증하여 갱신한다.)*
 - **남은 항목 (X04-3):**
   - **X04-3 무음(Mute) 30초 영상 테스트:** `< 3분` 데모 영상 녹화 후 소리 없이 앞 30초 전달력 점검.

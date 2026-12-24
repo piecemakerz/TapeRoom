@@ -55,6 +55,34 @@ TIMING_WINDOWS = (
 )
 
 
+BREAK_ZONE_LABELS: dict[str, str] = {
+    "BARON_PIT": "Baron Pit",
+    "DRAGON_PIT": "Dragon Pit",
+    "TOP_SIDE": "Top Side",
+    "BOT_SIDE": "Bot Side",
+    "TOWER_LANE": "Lane / Siege",
+    "MID_RIVER": "Mid / River",
+}
+
+
+def classify_break_zone(clip: dict[str, Any]) -> str:
+    """Map a turning point to one of 6 coarse schematic Summoner's Rift zones (aggregated §4(b) safe)."""
+    btype = clip.get("breakType", "")
+    geo = clip.get("geoMeta") or {}
+    if btype == "BARON_SETUP_COLLAPSE" or geo.get("focusPit") == "BARON":
+        return "BARON_PIT"
+    if btype == "DRAGON_SOUL_THROW" or geo.get("focusPit") == "DRAGON":
+        return "DRAGON_PIT"
+    if btype == "SIDE_LANE_OVEREXTENSION":
+        iso = geo.get("isolatedAt")
+        if isinstance(iso, (list, tuple)) and len(iso) == 2:
+            return "TOP_SIDE" if float(iso[0]) < float(iso[1]) else "BOT_SIDE"
+        return "TOP_SIDE" if geo.get("laneSide") == "TOP" else "BOT_SIDE"
+    if btype == "TOWER_TEMPO_COLLAPSE":
+        return "TOWER_LANE"
+    return "MID_RIVER"
+
+
 def timing_window_for(seconds: int) -> str:
     if seconds < 1320:
         return "14-22m"
@@ -102,6 +130,53 @@ def compute_league_baseline(all_clips: list[dict[str, Any]]) -> dict[str, Any]:
         "outnumberedBreakPct": round(100.0 * pit_outnumbered / len(pit_deltas), 1) if pit_deltas else None,
         "avgPitSetupDelta": round(sum(pit_deltas) / len(pit_deltas), 1) if pit_deltas else None,
         "pitSample": len(pit_deltas),
+    }
+
+
+def compute_pit_setup_signal(all_clips: list[dict[str, Any]]) -> dict[str, Any]:
+    """Full-corpus empirical breakdown of -15s objective setup headcounts across all pit breaks."""
+    outnumbered = 0
+    tied = 0
+    outnumbering = 0
+    deltas: list[int] = []
+    swings_outnumbered: list[int] = []
+    swings_other: list[int] = []
+
+    for clip in all_clips:
+        setup = pit_setup_for_side(clip, clip.get("breakingSide", ""))
+        if setup is None:
+            continue
+        team_count, opp_count = setup
+        delta = team_count - opp_count
+        deltas.append(delta)
+        swing = int(clip.get("goldSwingBreaking", 0))
+        if delta < 0:
+            outnumbered += 1
+            swings_outnumbered.append(swing)
+        elif delta == 0:
+            tied += 1
+            swings_other.append(swing)
+        else:
+            outnumbering += 1
+            swings_other.append(swing)
+
+    total = len(deltas)
+    unequal = outnumbered + outnumbering
+    return {
+        "pitBreakSample": total,
+        "outnumberedCount": outnumbered,
+        "tiedCount": tied,
+        "outnumberingCount": outnumbering,
+        "outnumberedPct": round(100.0 * outnumbered / total, 1) if total else None,
+        "tiedPct": round(100.0 * tied / total, 1) if total else None,
+        "outnumberingPct": round(100.0 * outnumbering / total, 1) if total else None,
+        "unequalSample": unequal,
+        "outnumberedGivenUnequalPct": round(100.0 * outnumbered / unequal, 1) if unequal else None,
+        "avgBreakingDelta": round(sum(deltas) / total, 2) if total else None,
+        "avgGoldSwingOutnumbered": round(sum(swings_outnumbered) / len(swings_outnumbered))
+        if swings_outnumbered
+        else None,
+        "avgGoldSwingNotOutnumbered": round(sum(swings_other) / len(swings_other)) if swings_other else None,
     }
 
 
@@ -185,8 +260,26 @@ def build_break_discriminators(
     break_deltas = [team_count - opp_count for team_count, opp_count in break_setup]
     gain_deltas = [team_count - opp_count for team_count, opp_count in gain_setup]
 
+    zone_counts: Counter[str] = Counter()
+    zone_swing_sum: dict[str, int] = defaultdict(int)
+    for clip in break_clips:
+        zone_id = classify_break_zone(clip)
+        zone_counts[zone_id] += 1
+        zone_swing_sum[zone_id] += int(clip.get("goldSwingBreaking", 0))
+    break_zones = [
+        {
+            "zone": zone_id,
+            "label": BREAK_ZONE_LABELS[zone_id],
+            "count": count,
+            "sharePct": round(100.0 * count / max(1, total_breaks), 1),
+            "avgGoldSwing": round(zone_swing_sum[zone_id] / count),
+        }
+        for zone_id, count in zone_counts.most_common()
+    ]
+
     return {
         "breakBreakdown": break_breakdown,
+        "breakZones": break_zones,
         "timingBreakdown": timing_breakdown,
         "avgPitSetupDelta": round(sum(break_deltas) / len(break_deltas), 1) if break_deltas else None,
         "avgPitSetupDeltaWhenGaining": round(sum(gain_deltas) / len(gain_deltas), 1) if gain_deltas else None,
@@ -285,9 +378,20 @@ def _classify_break(
             teammates = [p for p in pre_frame["p"] if p[1] == breaking_side[0] and p[4]]
             near_allies = sum(1 for p in teammates if dist2d(p[2], p[3], fx, fy) <= 3600)
             if near_allies <= 2:
+                other_dists = sorted(
+                    dist2d(p[2], p[3], fx, fy)
+                    for p in teammates
+                    if p[0] != first_d.get("targetId")
+                )
+                nearest_ally = round(other_dists[0]) if other_dists else None
                 return (
                     "SIDE_LANE_OVEREXTENSION",
-                    {"focusPit": None, "isolatedAt": [round(fx), round(fy)]},
+                    {
+                        "focusPit": None,
+                        "isolatedAt": [round(fx), round(fy)],
+                        "laneSide": "TOP" if fx < fy else "BOT",
+                        "nearestAllyDist": nearest_ally,
+                    },
                 )
 
     if kinds["TOWER"] >= 2:
@@ -404,12 +508,15 @@ def detect_turning_points(game: ExtractedGame, max_per_game: int = 2) -> list[di
         if len(clip_frames) < 4:
             continue
 
-        # Include major objective kills up to 5s before t0 (e.g. 19:29 Dragon triggering a 19:30 fight)
+        # Include major objective kills & opening kills up to 5s before t0 (e.g. 19:29 Dragon or 30:14 pick)
         obj_trigger_events = [
             e
             for e in game.events
             if (c["t0"] - 5 <= e["t"] <= c["t1"] and e["kind"] in ("BARON", "DRAGON", "ELDER_DRAGON"))
             or (c["t0"] <= e["t"] <= c["t1"])
+        ]
+        summary_kills = [
+            e for e in game.events if c["t0"] - 5 <= e["t"] <= c["t1"] and e["kind"] == "KILL"
         ]
         break_type, geo_meta = _classify_break(c["winEvents"], pre_frame, c["breakingSide"], obj_trigger_events)
         b_meta = BREAK_META[break_type]
@@ -442,8 +549,8 @@ def detect_turning_points(game: ExtractedGame, max_per_game: int = 2) -> list[di
             obj_parts.append("Dragon")
         if ev_counts["TOWER"]:
             obj_parts.append(f"{ev_counts['TOWER']} Tower{'s' if ev_counts['TOWER'] > 1 else ''}")
-        kill_b = sum(1 for e in c["winEvents"] if e["kind"] == "KILL" and e["side"] == c["breakingSide"])
-        kill_g = sum(1 for e in c["winEvents"] if e["kind"] == "KILL" and e["side"] == c["gainingSide"])
+        kill_b = sum(1 for e in summary_kills if e["side"] == c["breakingSide"])
+        kill_g = sum(1 for e in summary_kills if e["side"] == c["gainingSide"])
         if kill_g or kill_b:
             obj_parts.append(f"{kill_g}-{kill_b} fight")
         event_summary = " + ".join(obj_parts) if obj_parts else "Macro tempo swing"
@@ -754,7 +861,7 @@ def aggregate_team_profiles(
                     pp["champions"].items(),
                     key=lambda kv: (kv[1]["picks"], kv[1]["wins"]),
                     reverse=True,
-                )[:8]
+                )[:14]
             ]
             roster_pools.append(
                 {
@@ -795,6 +902,7 @@ def aggregate_team_profiles(
                 "totalBreaksAgainst": total_breaks,
                 "totalBreaksCaused": sum(r["breaksCaused"].values()),
                 "breakBreakdown": break_discriminators["breakBreakdown"],
+                "breakZones": break_discriminators["breakZones"],
                 "timingBreakdown": break_discriminators["timingBreakdown"],
                 "avgPitSetupDelta": break_discriminators["avgPitSetupDelta"],
                 "avgPitSetupDeltaWhenGaining": break_discriminators["avgPitSetupDeltaWhenGaining"],

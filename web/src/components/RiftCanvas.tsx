@@ -110,6 +110,31 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   const pitClear = (x: number, y: number) => !tokens.some((token) => Math.abs(token.sx - x) < 74 && Math.abs(token.sy - y) < 28);
   occupied.push({ x: baronPt.sx, y: baronPt.sy - 24, w: 48, h: 10 });
   occupied.push({ x: dragonPt.sx, y: dragonPt.sy + 26, w: 52, h: 10 });
+  const setupZoneLayout =
+    showZones && showSetupCallout && focusPit
+      ? (() => {
+          const pitPt = focusPit === 'BARON' ? baronPt : dragonPt;
+          const setupRadiusPx = (4200 / 15000) * MAP_SIZE;
+          const labelY =
+            focusPit === 'BARON' ? pitPt.sy + setupRadiusPx - 10 : pitPt.sy - setupRadiusPx + 18;
+          return { pitPt, setupRadiusPx, labelY };
+        })()
+      : null;
+  if (setupZoneLayout) {
+    occupied.push({ x: setupZoneLayout.pitPt.sx, y: setupZoneLayout.labelY - 5, w: 96, h: 12 });
+  }
+  const isolatedCatchLayout =
+    showZones && !focusPit && clip.geoMeta.isolatedAt
+      ? (() => {
+          const isoPt = projectRift(clip.geoMeta.isolatedAt[0], clip.geoMeta.isolatedAt[1]);
+          const isoRadiusPx = (3600 / 15000) * MAP_SIZE;
+          const labelY = isoPt.sy < MAP_SIZE / 2 ? isoPt.sy + isoRadiusPx - 8 : isoPt.sy - isoRadiusPx + 16;
+          return { isoPt, isoRadiusPx, labelY };
+        })()
+      : null;
+  if (isolatedCatchLayout) {
+    occupied.push({ x: isolatedCatchLayout.isoPt.sx, y: isolatedCatchLayout.labelY - 5, w: 96, h: 12 });
+  }
   const distanceLabel = activePlayerPt && {
     x: (activePlayerPt.sx + rotationPitPt.sx) / 2,
     y: (activePlayerPt.sy + rotationPitPt.sy) / 2,
@@ -237,24 +262,47 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             </g>
           )}
 
-          {showZones && showSetupCallout && focusPit && (() => {
-            const pitPt = focusPit === 'BARON' ? baronPt : dragonPt;
-            const setupRadiusPx = (4200 / 15000) * MAP_SIZE;
-            const labelY = focusPit === 'BARON' ? pitPt.sy + setupRadiusPx - 10 : pitPt.sy - setupRadiusPx + 18;
-            return (
-              <g
-                className={`pit-setup-zone ${focusPit.toLowerCase()}`}
-                clipPath={`url(#${idPrefix}-board)`}
-                pointerEvents="none"
-                aria-hidden="true"
+          {setupZoneLayout && focusPit && (
+            <g
+              className={`pit-setup-zone ${focusPit.toLowerCase()}`}
+              clipPath={`url(#${idPrefix}-board)`}
+              pointerEvents="none"
+              aria-hidden="true"
+            >
+              <circle cx={setupZoneLayout.pitPt.sx} cy={setupZoneLayout.pitPt.sy} r={setupZoneLayout.setupRadiusPx} className="pit-setup-radius" />
+              <text x={setupZoneLayout.pitPt.sx} y={setupZoneLayout.labelY} textAnchor="middle" className="pit-setup-zone-label">
+                4.2k SETUP ZONE · −15s
+              </text>
+            </g>
+          )}
+
+          {isolatedCatchLayout && (
+            <g
+              className="isolated-catch-zone"
+              clipPath={`url(#${idPrefix}-board)`}
+              pointerEvents="none"
+              aria-hidden="true"
+            >
+              <circle
+                cx={isolatedCatchLayout.isoPt.sx}
+                cy={isolatedCatchLayout.isoPt.sy}
+                r={isolatedCatchLayout.isoRadiusPx}
+                className="isolated-catch-radius"
+              />
+              <path
+                d={`M ${isolatedCatchLayout.isoPt.sx - 8} ${isolatedCatchLayout.isoPt.sy} H ${isolatedCatchLayout.isoPt.sx + 8} M ${isolatedCatchLayout.isoPt.sx} ${isolatedCatchLayout.isoPt.sy - 8} V ${isolatedCatchLayout.isoPt.sy + 8}`}
+                className="isolated-catch-crosshair"
+              />
+              <text
+                x={Math.max(96, Math.min(MAP_SIZE - 96, isolatedCatchLayout.isoPt.sx))}
+                y={Math.max(18, Math.min(MAP_SIZE - 18, isolatedCatchLayout.labelY))}
+                textAnchor="middle"
+                className="isolated-catch-label"
               >
-                <circle cx={pitPt.sx} cy={pitPt.sy} r={setupRadiusPx} className="pit-setup-radius" />
-                <text x={pitPt.sx} y={labelY} textAnchor="middle" className="pit-setup-zone-label">
-                  4.2k SETUP ZONE · −15s
-                </text>
-              </g>
-            );
-          })()}
+                3.6k ISOLATED CATCH
+              </text>
+            </g>
+          )}
 
           <g className="objective-site" role="img" aria-label="BARON PIT">
             <path d={`M ${baronPt.sx} ${baronPt.sy - 12} L ${baronPt.sx + 11} ${baronPt.sy - 6} L ${baronPt.sx + 11} ${baronPt.sy + 6} L ${baronPt.sx} ${baronPt.sy + 12} L ${baronPt.sx - 11} ${baronPt.sy + 6} L ${baronPt.sx - 11} ${baronPt.sy - 6} Z`} className="baron-pit-glyph" />

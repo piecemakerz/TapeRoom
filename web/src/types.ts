@@ -85,6 +85,8 @@ export interface TurningPointClip {
     blueSetupCount?: number;
     redSetupCount?: number;
     isolatedAt?: [number, number];
+    laneSide?: 'TOP' | 'BOT';
+    nearestAllyDist?: number | null;
     towersFallen?: number;
     killsInWindow?: number;
   };
@@ -105,6 +107,22 @@ export interface BreakBreakdown {
   avgGoldSwing: number;
   counterArchetype: string;
   draftAction: string;
+}
+
+export type BreakZoneId =
+  | 'BARON_PIT'
+  | 'DRAGON_PIT'
+  | 'TOP_SIDE'
+  | 'BOT_SIDE'
+  | 'TOWER_LANE'
+  | 'MID_RIVER';
+
+export interface BreakZoneStat {
+  zone: BreakZoneId;
+  label: string;
+  count: number;
+  sharePct: number;
+  avgGoldSwing: number;
 }
 
 export interface TimingBreakdown {
@@ -166,6 +184,7 @@ export interface TeamProfile {
   totalBreaksAgainst: number;
   totalBreaksCaused: number;
   breakBreakdown: BreakBreakdown[];
+  breakZones?: BreakZoneStat[];
   timingBreakdown?: TimingBreakdown[];
   avgPitSetupDelta?: number | null;
   avgPitSetupDeltaWhenGaining?: number | null;
@@ -206,6 +225,36 @@ export interface CorpusSummary {
     liftTop1EdgePp?: number;
     teamsEvaluated?: number;
     liftMethod?: string;
+  };
+  rollingBacktest?: {
+    splitDescription: string;
+    evaluatedSeries: number;
+    evaluatedBreaks: number;
+    teamsEvaluated: number;
+    teamTop1MatchPct: number;
+    teamTop2MatchPct: number;
+    globalTop1BaselinePct: number;
+    globalTop2BaselinePct: number;
+    liftTop1MatchPct: number;
+    liftTop1LeagueExpectedPct: number;
+    liftTop1EdgePp: number;
+    liftTop2MatchPct: number;
+    liftTop2LeagueExpectedPct: number;
+    liftTop2EdgePp: number;
+  };
+  pitSetupSignal?: {
+    pitBreakSample: number;
+    outnumberedCount: number;
+    tiedCount: number;
+    outnumberingCount: number;
+    outnumberedPct: number | null;
+    tiedPct: number | null;
+    outnumberingPct: number | null;
+    unequalSample: number;
+    outnumberedGivenUnequalPct: number | null;
+    avgBreakingDelta: number | null;
+    avgGoldSwingOutnumbered: number | null;
+    avgGoldSwingNotOutnumbered: number | null;
   };
 }
 
