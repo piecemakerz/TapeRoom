@@ -88,13 +88,12 @@
   - **D11 재검수 (2026-12-21 KST · PASS):** D09/D10 반영 후 재생성한 `devpost-cover-3x2.png`(`1500×1000`)와 `youtube-thumb-16x9.png`(`1920×1080`) 축소 검수 PASS.
   - **D16 재검수 (2026-12-25 KST · PASS):** P0+P1(`D12–D15`) 반영 후 재생성한 7종 자산 전체 육안 검수 + `300×200px` Squint Test PASS — `LINKED BANS`가 `Ryze 2× / Lee Sin 1× / Seraphine 1× Dragon enabler`로 교정되었고, Slide 2 `LYON` 바론 `4.2k SETUP ZONE`의 `Lulu` 라벨 겹침 제거 및 Slide 3 좌·우 `FlyQuest G2` 1:1 일치 확인.
   - **D19 재검수 (2026-12-25 KST · PASS):** `D18`(12팀 `Season 2D Map ↔ Replay` 토글, 5클립 퀵 스위처, 역할 균형 시뮬레이션, 브리프 중복 제거) 및 **Episode 13**(`D19`, 영문 PyCharm 2026.3 + Air/Junie `−15s` 미합류/사망 자동 진단 & 호박색 `10.3k` 지연 회전선) 반영 후 7종 자산 전체 재생성 + `300×200px` Squint Test PASS. Slide 4 좌측 PyCharm Run Config(`Tests 54 passed (54) / built in 753ms`)와 Air Episode 13 디프(`6 files changed · GPT-6.3 Astra Medium · Brave · JetBrains AI`) 100% 영문 UI 및 `54/54` 수치 일치 육안 확인.
-- **X04-4 비로그인 시크릿 창 라이브 배포 검증 (2026-12-25 KST `605cd79` · PASS):**
-  - 실제 공개 GitHub Pages URL(`https://piecemakerz.github.io/TapeRoom/`, 배포 커밋 `605cd79`, Actions run `51693450755` `success`)을 비로그인 격리 Chromium 컨텍스트(`1440×900`, `1366×768`, `390×844`)에서 직접 검증:
+- **X04-4 비로그인 시크릿 창 라이브 배포 검증 (2026-12-25 KST `59f1a2f` · PASS):**
+  - 실제 공개 GitHub Pages URL(`https://piecemakerz.github.io/TapeRoom/`, 배포 커밋 `59f1a2f`, Actions run `51739838560` `success`)을 비로그인 격리 Chromium 컨텍스트(`1440×900`, `1366×768`, `390×844`)에서 직접 검증:
   - 페이지 HTTP `200`, `./demo-pack.json` HTTP `200` (`227 KB`), 콘솔·페이지·네트워크 오류 `0건`, 3개 뷰포트(`1440`/`1366`/`390`) 가로 넘침 `0px`.
-  - D17 신규 항목 라이브 실증 통과:
-    1. `1366×768` 노트북: `.ban-rank` 3개 모두 단일 행(`17px`) 유지.
-    2. 프로필 전용 팀 `Disguised`: 2D 맵 헤더 `AGGREGATED 14M+ SEASON BREAK FOOTPRINT · 6 SCHEMATIC ZONES`, 5개 단축 점프 라벨(`Teamfight Flip` · `Baron Setup` · `Dragon Setup` · `Tower Tempo` · `Side Overextend`), 프린트 브리프 `Season 2D Break Footprint` 포함(`No -15s pit setup` 0건).
-    3. `Shopify Rebellion`: `Catch 20:04` Beat 클릭 → `20:04` 시크 및 정직한 상위 3밴 근거(`not this clip`) 확인.
-    4. 공유 URL 딥링크(`?team=340&clip=2953533-g2-tp1&view=planner&g=2&locks=1:Ambessa,2:Jayce`) 새 탭 콜드 로드: `Counter FlyQuest` · `2 locked · 2 manual` (`✕ G1 Ambessa`, `✕ G2 Jayce`), `.pinch-radar` 폴드 내 100% 노출(`bottomY=853 <= 900`), 프린트 브리프 `Spatial & Window Context: Tower cascade: 4 towers fallen` 확인. *(이전 `bdef3ce` Actions run `51690345665` 및 `b31c47f` 검증도 PASS.)*
+  - D18 + Episode 13(`D19`) 신규 항목 라이브 실증 통과:
+    1. **Episode 13 `−15s` 지연 벡터·미합류 진단 (`TL` & `LYON`):** `Setup −15s 19:15`에서 `.late-setup-vector` 2건 + `10.3k` 거리 배지 + `Missing @ −15s: MID Lissandra (10.3k) · JGL Pantheon (5.0k)` 확인; 하단 4개 퀵 컷(`▶ LYON Baron`) 클릭 후 `LYON 28:45`에서 `Missing @ −15s: JGL Wukong (DEAD · no Smite)` 확인.
+    2. **전 12팀 `Season 2D Map ↔ 60s Replay` 전환:** `LYON`에서 `Season 2D Map (35)` 클릭 시 집계 2D 시즌 맵 표시 및 `← Back to 60s Replay` 복귀 확인.
+    3. **공유 URL 딥링크·중복 제거 프린트 브리프:** 콜드 로드(`?team=340&clip=2953533-g2-tp1&view=planner&g=2&locks=1:Ambessa,2:Jayce`)에서 `Counter FlyQuest` · `2 locked · 2 manual` · `Latest 2026 starters` · `.pinch-radar` 폴드 내 100% 노출(`bottomY=853 <= 900`) · 프린트 브리프 `Manual · Burned champions (2): G1: Ambessa · G2: Jayce.` 및 중복 `60-second gold swing:` `0건` 확인. *(이전 `605cd79` run `51693450755`, `bdef3ce` run `51690345665`, `b31c47f` 검증도 PASS.)*
 - **남은 항목 (X04-3):**
   - **X04-3 무음(Mute) 30초 영상 테스트:** `< 3분` 데모 영상 녹화 후 소리 없이 앞 30초 전달력 점검.
