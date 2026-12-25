@@ -4,6 +4,7 @@ import type { FearlessPlanResult } from '../data/interpolation';
 import { formatLiftPp, pickTopLiftBreak, summarizePitSetup, timingWindowForSec } from '../lib/breakLift';
 import { dedupeObjectiveEvents } from '../lib/filmRoom';
 import { formatBanBasis } from '../lib/draft';
+import { analyzePitSetupGaps, formatPitSetupGaps } from '../lib/riftTelemetry';
 import type { TeamProfile, TurningPointClip } from '../types';
 
 interface BreakDiagnosisProps {
@@ -60,6 +61,7 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
   const topLiftBreak = breakingProfile ? pickTopLiftBreak(breakingProfile.breakBreakdown) : null;
   const showTopLift = topLiftBreak?.liftPp != null && topLiftBreak.breakType !== clip.breakType;
   const pitSetup = summarizePitSetup(clip);
+  const setupMissingLine = formatPitSetupGaps(analyzePitSetupGaps(clip));
   const activeTimingWindow = timingWindowForSec(clip.inflectionSec);
   const activeTiming = breakingProfile?.timingBreakdown?.find((row) => row.window === activeTimingWindow);
   const totalBreaks = breakingProfile?.totalBreaksAgainst;
@@ -129,6 +131,7 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
                     <span className="red">◆ {clip.geoMeta.redSetupCount}</span>
                   </strong>
                   <span className="tile-sub">{clip.blueTeam.name} vs {clip.redTeam.name}</span>
+                  {setupMissingLine && <span className="setup-missing-line mono">{setupMissingLine}</span>}
                 </>
               ) : clip.geoMeta.isolatedAt ? (
                 <>

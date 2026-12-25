@@ -1,8 +1,19 @@
 import { BARON_COORDS, DRAGON_COORDS, getPlayerTrails } from '../data/interpolation';
 import type { InterpolatedPlayer, InterpolatedState } from '../data/interpolation';
-import type { ClipFrame, Role, RosterPlayer } from '../types';
+import type { ClipFrame, Role, RosterPlayer, TurningPointClip } from '../types';
 
 export type ObjectivePit = 'BARON' | 'DRAGON';
+
+export const PIT_SETUP_RADIUS = 4200;
+
+export interface PitSetupGap {
+  id: string;
+  role: Role | '—';
+  player: string;
+  champion: string;
+  alive: boolean;
+  distanceToPit: number;
+}
 
 export interface PlayerTelemetry {
   role: Role | '—';
@@ -72,4 +83,51 @@ export function getRecentPlayerTrail(
   currentTime: number,
 ): { sx: number; sy: number }[] {
   return getPlayerTrails(frames, currentTime, 15).get(playerId)?.points ?? [];
+}
+
+export function analyzePitSetupGaps(clip: TurningPointClip): PitSetupGap[] | null {
+  const focusPit = clip.geoMeta.focusPit;
+  if (focusPit !== 'BARON' && focusPit !== 'DRAGON') return null;
+
+  const targetSec = clip.inflectionSec - 15;
+  const setupFrame = (clip.frames ?? []).reduce<ClipFrame | null>((nearest, frame) =>
+    nearest === null || Math.abs(frame.t - targetSec) < Math.abs(nearest.t - targetSec) ? frame : nearest,
+  null);
+  if (!setupFrame) return [];
+
+  const rosterById = new Map((clip.roster ?? []).map((player) => [player.id, player]));
+  const breakingSideCode = clip.breakingSide === 'blue' ? 'b' : 'r';
+  return setupFrame.p
+    .filter(([, sideCode]) => sideCode === breakingSideCode)
+    .flatMap(([id, , x, y, aliveValue]) => {
+      const alive = aliveValue === 1;
+      const distance = distanceToPit({ x, y }, focusPit);
+      if (alive && distance <= PIT_SETUP_RADIUS) return [];
+
+      const player = rosterById.get(id);
+      const role: Role | '—' = player?.role ?? '—';
+      return [{
+        id,
+        role,
+        player: player?.name ?? id,
+        champion: player?.champion ?? id,
+        alive,
+        distanceToPit: distance,
+      }];
+    })
+    .sort((a, b) => {
+      if (a.alive !== b.alive) return Number(a.alive) - Number(b.alive);
+      if (!a.alive && !b.alive) return Number(b.role === 'JGL') - Number(a.role === 'JGL');
+      return b.distanceToPit - a.distanceToPit;
+    });
+}
+
+export function formatPitSetupGaps(gaps: PitSetupGap[] | null): string | null {
+  if (!gaps?.length) return null;
+  const summary = gaps.map((gap) => {
+    const identity = `${gap.role} ${gap.champion}`;
+    if (!gap.alive) return `${identity} (${gap.role === 'JGL' ? 'DEAD · no Smite' : 'DEAD'})`;
+    return `${identity} (${(gap.distanceToPit / 1000).toFixed(1)}k)`;
+  }).join(' · ');
+  return `Missing @ −15s: ${summary}`;
 }

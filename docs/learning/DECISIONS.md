@@ -274,6 +274,18 @@
   - Upgraded `getSeriesLocks()` in `web/src/lib/draft.ts` to round-robin simulated prior-game burns across roles (`TOP→SUP`) and both teams (`opponent` + `Cloud9 Kia`), and added the `Latest 2026 starters` scope badge in `FearlessPlanner.tsx`.
   - Full verification passed: `npm run verify` (`0` GRID leaks, `227 KB` demo pack, `11/11` Python, `0` tsc, **`50/50`** Vitest, Vite build) and `npm run test:e2e` (**`5/5`** across all 7 viewports `1920×1080` → `360×800`, `0` overflow, `0` console/network errors, `fieldSize >= 350px`, `Season 2D Map ↔ Back to 60s Replay`, quick-cut jump to `LYON`, and `Latest 2026 starters` visibility). Working tree committed cleanly ahead of the Episode 13 English-UI PyCharm 2026.3 + JetBrains Air / Junie session.
 
+## D19 — Episode 13 (English-UI PyCharm 2026.3 + JetBrains Air + Junie): −15s objective setup missing/dead player auto-diagnosis, 2D late-rotation vectors, and final visual/doc synchronization
+
+- **Decision date / authority:** 2026-12-25 KST. Following `D18` commit `a6d5fc6`, the user executed Episode 13 directly inside **English-UI PyCharm 2026.3 + JetBrains Air + Junie (`GPT-6.3 Astra Medium`, `Brave`)** using the remaining ~7% JetBrains AI Ultimate quota, governed by `.junie/guidelines.md`.
+- **Observed facts (verified directly on `demo-pack.json` and live renders):**
+  1. At `-15s` before the Dragon break (`3000374-g4-tp1`, Team Liquid vs Cloud9, `19:15`, `3v5`), the breaking team's two missing players were `MID Lissandra (Quid, 10.3k u)` and `JGL Pantheon (Josedeodo, 5.0k u)`, while at `-15s` before the Baron break (`3000372-g1-tp1`, LYON vs Cloud9, `28:45`, `4v5`), LYON's missing player was `JGL Wukong (Inspired, DEAD — no Smite)`. Previously, coaches had to click side-lineup players manually to identify who was late or dead.
+  2. `slide-4-architecture-jetbrains.png` still displayed stale `47 / 47` Vitest metrics and an older Korean-UI Episode 5 Air capture containing legacy CSS caveats.
+- **Decision and implementation (Junie `GPT-6.3 Astra Medium` in 4m 29s, `+211 / -3` across 6 files):**
+  - Added deterministic single-frame `-15s` setup-gap analysis (`analyzePitSetupGaps`, `formatPitSetupGaps`, exact `4200` unit radius matching `pipeline/turning_points.py`) in `web/src/lib/riftTelemetry.ts`, prioritizing dead junglers (`DEAD · no Smite`) before alive late players sorted by descending distance.
+  - Wired dashed amber late-rotation vectors + collision-checked (`occupied`) distance pills onto `RiftCanvas.tsx` during `Setup −15s` (automatically yielding when a coach inspects an individual player), surfaced `Missing @ −15s` in `BreakDiagnosis.tsx` and `coachBrief.ts`, and added 4 focused Vitest unit tests (`50 → 54`).
+  - Captured 100% English-UI PyCharm 2026.3 Run Configuration (`TapeRoom: Verify & Data Leak Guard`, `54 passed (54)`, `built in 753ms`, `exit code 0`) + Air diff (`+211 -3`) for Slide 4 and `docs/AI_WORKFLOW_STORY.md`, followed by full visual asset regeneration and doc synchronization.
+- **Verified outcome (2026-12-25 KST):** `npm run verify` (`0` GRID leaks, `227 KB`, `11/11` Python, `0` tsc, **`54/54`** Vitest, Vite build `736ms`) and `npm run test:e2e` (**`5/5`** across all 7 viewports `1920×1080` → `360×800`, `0` overflow, `0` console/network errors) passed on the first run. Direct visual review of `setup-zone-1440x900.png`, `film-room-1366x768.png`, and `film-room-360x800.png` confirmed crisp amber late-rotation lines, `10.3k` river distance pill, zero label overlap, and clean `Missing @ −15s: MID Lissandra (10.3k) · JGL Pantheon (5.0k)` diagnosis readout above the fold.
+
 
 
 

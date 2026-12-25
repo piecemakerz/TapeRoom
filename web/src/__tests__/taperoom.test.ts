@@ -8,6 +8,7 @@ import { GoldScrubber } from '../components/GoldScrubber';
 import { RiftCanvas } from '../components/RiftCanvas';
 import { TeamBreakMap } from '../components/TeamBreakMap';
 import {
+  BARON_COORDS,
   MAP_SIZE,
   computeFearlessPlan,
   formatClock,
@@ -28,8 +29,10 @@ import {
 } from '../lib/draft';
 import { buildUrlSearch, parseUrlState } from '../lib/urlState';
 import {
+  analyzePitSetupGaps,
   buildPlayerTelemetry,
   distanceToPit,
+  formatPitSetupGaps,
   getLiveTelemetrySummary,
   getRecentPlayerTrail,
   nearestObjectivePit,
@@ -574,6 +577,66 @@ describe('live map telemetry summary', () => {
   });
 });
 
+describe('−15s objective setup gap diagnosis', () => {
+  it('uses the nearest single frame and sorts alive late players by distance', () => {
+    const clip = makeUiClip();
+    const withinPit: ClipFrame['p'][number] = ['setup', 'r', BARON_COORDS.x, BARON_COORDS.y, 1, 0, 0];
+    const analyzedClip: TurningPointClip = {
+      ...clip,
+      roster: [
+        { id: 'late-mid', name: 'Mid', champion: 'Lissandra', role: 'MID', side: 'red' },
+        { id: 'late-jgl', name: 'Jungle', champion: 'Pantheon', role: 'JGL', side: 'red' },
+        { id: 'setup', name: 'Support', champion: 'Braum', role: 'SUP', side: 'red' },
+      ],
+      frames: [
+        {
+          ...clip.frames[0],
+          t: 1809,
+          p: [
+            ['late-mid', 'r', BARON_COORDS.x, BARON_COORDS.y - 10300, 1, 0, 0],
+            ['late-jgl', 'r', BARON_COORDS.x, BARON_COORDS.y - 5000, 1, 0, 0],
+            withinPit,
+          ],
+        },
+        { ...clip.frames[0], t: 1812, p: [withinPit] },
+      ],
+    };
+    const gaps = analyzePitSetupGaps(analyzedClip);
+
+    expect(formatPitSetupGaps(gaps)).toBe('Missing @ −15s: MID Lissandra (10.3k) · JGL Pantheon (5.0k)');
+  });
+
+  it('puts dead junglers first and calls out their missing Smite', () => {
+    const clip = makeUiClip();
+    const analyzedClip: TurningPointClip = {
+      ...clip,
+      roster: [
+        { id: 'late-mid', name: 'Mid', champion: 'Lissandra', role: 'MID', side: 'red' },
+        { id: 'dead-mid', name: 'Mid', champion: 'Azir', role: 'MID', side: 'red' },
+        { id: 'dead-jgl', name: 'Jungle', champion: 'Wukong', role: 'JGL', side: 'red' },
+      ],
+      frames: [{
+        ...clip.frames[0],
+        t: 1810,
+        p: [
+          ['late-mid', 'r', BARON_COORDS.x, BARON_COORDS.y - 5000, 1, 0, 0],
+          ['dead-mid', 'r', BARON_COORDS.x, BARON_COORDS.y, 0, 0, 1],
+          ['dead-jgl', 'r', BARON_COORDS.x, BARON_COORDS.y, 0, 0, 1],
+        ],
+      }],
+    };
+
+    expect(formatPitSetupGaps(analyzePitSetupGaps(analyzedClip))).toBe(
+      'Missing @ −15s: JGL Wukong (DEAD · no Smite) · MID Azir (DEAD) · MID Lissandra (5.0k)',
+    );
+  });
+
+  it('returns null for clips without a focused pit', () => {
+    const clip = makeUiClip();
+    expect(analyzePitSetupGaps({ ...clip, geoMeta: { ...clip.geoMeta, focusPit: null } })).toBeNull();
+  });
+});
+
 describe('league-relative break diagnostics', () => {
   it('calculates and formats percentage-point lift, then ranks highest-lift breaks', () => {
     const breakdown = [
@@ -867,6 +930,38 @@ describe('editorial studio rendering', () => {
     expect(markup.indexOf('Why it broke')).toBeLessThan(markup.indexOf('Counter-Macro Draft Lever'));
     expect(markup.indexOf('Open Fearless Draft')).toBeLessThan(markup.indexOf('Supporting metrics'));
     expect(markup).toContain('not this clip');
+  });
+
+  it('shows the same missing −15s setup summary in the diagnosis tile and coach brief', () => {
+    const missingLine = 'Missing @ −15s: MID Lissandra (10.3k)';
+    const missingClip: TurningPointClip = {
+      ...clip,
+      geoMeta: { ...clip.geoMeta, redSetupCount: 0 },
+      roster: [{ ...clip.roster[0], champion: 'Lissandra', role: 'MID' }],
+      frames: [{
+        ...clip.frames[0],
+        t: 1810,
+        p: [['r1', 'r', BARON_COORDS.x, BARON_COORDS.y - 10300, 1, 0, 0]],
+      }],
+    };
+    const diagnosisMarkup = renderToStaticMarkup(createElement(BreakDiagnosis, {
+      clip: missingClip,
+      breakingProfile: opponent,
+      targetBans: plan.targetBans,
+      onJumpToEvent: () => undefined,
+      onOpenFearlessPlan: () => undefined,
+    }));
+    const brief = createCoachBrief({
+      opponent,
+      clip: missingClip,
+      plan,
+      seriesGame: 1,
+      lockedChampions: [],
+      licenseNotice: 'GRID notice',
+    });
+
+    expect(diagnosisMarkup).toContain(missingLine);
+    expect(brief.markdown).toContain(missingLine);
   });
 
   it('distinguishes self-scouting from a counter draft in the planner', () => {

@@ -9,7 +9,13 @@ import {
   interpolateFrame,
   projectRift,
 } from '../data/interpolation';
-import { buildPlayerTelemetry, getLiveTelemetrySummary } from '../lib/riftTelemetry';
+import {
+  analyzePitSetupGaps,
+  buildPlayerTelemetry,
+  distanceToPit,
+  getLiveTelemetrySummary,
+  PIT_SETUP_RADIUS,
+} from '../lib/riftTelemetry';
 import { replayMoments, trailStrengthAt } from '../lib/replayVisuals';
 import { TacticalTerrain } from './TacticalTerrain';
 import type { TurningPointClip } from '../types';
@@ -95,6 +101,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   const baronPt = projectRift(BARON_COORDS.x, BARON_COORDS.y);
   const dragonPt = projectRift(DRAGON_COORDS.x, DRAGON_COORDS.y);
   const focusPit = clip.geoMeta.focusPit;
+  const setupGaps = useMemo(() => analyzePitSetupGaps(clip), [clip]);
   const isPreRoll = currentTime < clip.inflectionSec;
   const activePlayerId = hoveredPlayerId ?? selectedPlayerId;
   const activePlayer = state.players.find((player) => player.id === activePlayerId);
@@ -118,7 +125,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     showZones && showSetupCallout && focusPit
       ? (() => {
           const pitPt = focusPit === 'BARON' ? baronPt : dragonPt;
-          const setupRadiusPx = (4200 / 15000) * MAP_SIZE;
+          const setupRadiusPx = (PIT_SETUP_RADIUS / 15000) * MAP_SIZE;
           const labelY =
             focusPit === 'BARON' ? pitPt.sy + setupRadiusPx - 10 : pitPt.sy - setupRadiusPx + 18;
           return { pitPt, setupRadiusPx, labelY };
@@ -141,6 +148,25 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   if (isolatedCatchLayout) {
     occupied.push({ x: isolatedCatchLayout.isoPt.sx, y: isolatedCatchLayout.labelY - 5, w: 112, h: 12 });
   }
+  const lateSetupVectors = showZones && showSetupCallout && focusPit && !activePlayerId
+    ? (setupGaps ?? []).filter((gap) => gap.alive).flatMap((gap) => {
+        const token = tokens.find((candidate) => candidate.id === gap.id);
+        if (!token) return [];
+        const pitPt = focusPit === 'BARON' ? baronPt : dragonPt;
+        const distance = distanceToPit(token, focusPit);
+        const distanceText = distance >= 1000 ? `${(distance / 1000).toFixed(1)}k` : `${Math.round(distance)}`;
+        const labelWidth = distanceText.length * 7 + 14;
+        const labelHeight = 18;
+        const x = Math.max(labelWidth / 2 + 5, Math.min(MAP_SIZE - labelWidth / 2 - 5, (token.sx + pitPt.sx) / 2));
+        const y = Math.max(labelHeight / 2 + 5, Math.min(MAP_SIZE - labelHeight / 2 - 5, (token.sy + pitPt.sy) / 2));
+        const labelBox = { x, y, w: labelWidth / 2, h: labelHeight / 2 };
+        const showDistance = !occupied.some((box) =>
+          Math.abs(box.x - labelBox.x) < box.w + labelBox.w && Math.abs(box.y - labelBox.y) < box.h + labelBox.h,
+        );
+        if (showDistance) occupied.push(labelBox);
+        return [{ gap, token, pitPt, distanceText, labelBox, showDistance }];
+      })
+    : [];
   const distanceLabel = activePlayerPt && {
     x: (activePlayerPt.sx + rotationPitPt.sx) / 2,
     y: (activePlayerPt.sy + rotationPitPt.sy) / 2,
@@ -281,6 +307,25 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
               </text>
             </g>
           )}
+
+          {lateSetupVectors.map(({ gap, token, pitPt, distanceText, labelBox, showDistance }) => (
+            <g key={`late-setup-${gap.id}`} className="late-setup-vector-group" pointerEvents="none" aria-hidden="true">
+              <line className="late-setup-vector" x1={token.sx} y1={token.sy} x2={pitPt.sx} y2={pitPt.sy} />
+              {showDistance && (
+                <g transform={`translate(${labelBox.x.toFixed(1)}, ${labelBox.y.toFixed(1)})`}>
+                  <rect
+                    className="late-setup-distance-pill"
+                    x={-labelBox.w}
+                    y={-labelBox.h}
+                    width={labelBox.w * 2}
+                    height={labelBox.h * 2}
+                    rx="7"
+                  />
+                  <text className="late-setup-distance-label" textAnchor="middle" y="4">{distanceText}</text>
+                </g>
+              )}
+            </g>
+          ))}
 
           {isolatedCatchLayout && (
             <g

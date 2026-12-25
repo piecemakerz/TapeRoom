@@ -325,6 +325,9 @@ summary { cursor: pointer; }
 .pit-setup-zone.dragon .pit-setup-radius { fill: rgba(245, 158, 11, 0.06); stroke: #ffcd73; }
 .pit-setup-zone-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; fill: #b7eaff; fill-opacity: .88; stroke: #071018; stroke-width: 3.5px; paint-order: stroke; }
 .pit-setup-zone.dragon .pit-setup-zone-label { fill: #ffe0a2; }
+.late-setup-vector { stroke: #F59E0B; stroke-width: 1.7; stroke-dasharray: 5 5; stroke-opacity: .72; }
+.late-setup-distance-pill { fill: rgba(7, 17, 31, .94); stroke: #F59E0B; stroke-width: 1; }
+.late-setup-distance-label { fill: #fff3d4; font: 700 11px 'JetBrains Mono', monospace; paint-order: stroke; stroke: #071018; stroke-width: 2px; }
 .isolated-catch-zone.preview { opacity: .58; }
 .isolated-catch-zone.active { opacity: 1; }
 .isolated-catch-radius { fill: rgba(244, 63, 94, 0.09); stroke: #fb7185; stroke-opacity: .75; stroke-width: 1.9; stroke-dasharray: 7 5; }
@@ -738,6 +741,7 @@ summary { cursor: pointer; }
 .tile-value { font-size: 1.0625rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 6px; }
 .tile-vs { font-size: .75rem; color: var(--subtle); font-weight: 600; }
 .tile-sub { font-size: .74rem; color: var(--muted); }
+.setup-missing-line { color: #ffd28a; font-size: .69rem; line-height: 1.3; overflow-wrap: anywhere; }
 
 /* Team vs League Share Bars */
 .metric-bar-comparison { display: grid; gap: 6px; }

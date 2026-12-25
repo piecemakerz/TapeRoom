@@ -2,6 +2,7 @@ import type { FearlessPlanResult } from '../data/interpolation';
 import { formatClock, formatGoldShort } from '../data/interpolation';
 import { formatLiftPp, pickTopLiftBreak, summarizePitSetup } from './breakLift';
 import { formatBanBasis } from './draft';
+import { analyzePitSetupGaps, formatPitSetupGaps } from './riftTelemetry';
 import type { GameLockEntry } from './draft';
 import type { Role, TeamProfile, TurningPointClip } from '../types';
 
@@ -61,6 +62,7 @@ export function createCoachBrief(input: {
     : topSeasonBreak;
   const topLiftBreak = pickTopLiftBreak(opponent.breakBreakdown);
   const pitSetup = clip ? summarizePitSetup(clip) : null;
+  const setupMissingLine = clip ? formatPitSetupGaps(analyzePitSetupGaps(clip)) : null;
   const hasPipelineGoldSwing = Boolean(clip?.diagnosis.some((line) => /^Gold swing:/i.test(line.trim())));
   const diagnosis = clip
     ? [
@@ -101,6 +103,7 @@ export function createCoachBrief(input: {
         heading: '-15s Objective Setup',
         lines: [
           `${formatClock(clip.inflectionSec - 15)} (-15s before the analysis reference) ${pitSetup.focusPit} setup: ${clip.breakingTeamName} ${pitSetup.teamCount} vs ${clip.gainingTeamName ?? 'Opponent'} ${pitSetup.oppCount} · ${pitSetup.delta > 0 ? `+${pitSetup.delta}` : pitSetup.delta} player(s) for the breaking team (map order: Blue ${clip.blueTeam?.name ?? 'Blue'} ${clip.geoMeta.blueSetupCount} v Red ${clip.redTeam?.name ?? 'Red'} ${clip.geoMeta.redSetupCount}).`,
+          ...(setupMissingLine ? [setupMissingLine] : []),
         ],
       }
     : clip
