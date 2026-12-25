@@ -22,6 +22,8 @@ interface RiftCanvasProps {
   showTrails: boolean;
   showNames: boolean;
   showZones: boolean;
+  seasonBreakCount?: number;
+  onShowSeasonMap?: () => void;
   onToggleTrails: () => void;
   onToggleNames: () => void;
   onToggleZones: () => void;
@@ -50,6 +52,8 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   showTrails,
   showNames,
   showZones,
+  seasonBreakCount,
+  onShowSeasonMap,
   onToggleTrails,
   onToggleNames,
   onToggleZones,
@@ -510,6 +514,16 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
         <button type="button" className={`toggle-chip ${showNames ? 'on' : ''}`} aria-pressed={showNames} onClick={onToggleNames}>
           Champions
         </button>
+        {onShowSeasonMap && (
+          <button
+            type="button"
+            className="toggle-chip season-map-toggle mono"
+            title="Switch to this team's aggregated 6-zone 2D Season Break Map"
+            onClick={onShowSeasonMap}
+          >
+            Season 2D Map{seasonBreakCount ? ` (${seasonBreakCount})` : ''}
+          </button>
+        )}
         <span className="map-meta mono">
           {clip.event} · Patch {clip.patch || '—'}
         </span>

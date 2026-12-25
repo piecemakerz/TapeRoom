@@ -28,8 +28,23 @@ import {
 import type { TapeRoomPack } from './types';
 
 type ActiveView = 'brief' | 'planner';
+type StageMode = 'replay' | 'season-map';
 const notice = 'Match data provided by GRID. Not endorsed by Riot Games.';
 const allowAutoplay = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const BREAK_CHIP_SHORT: Record<string, string> = {
+  BARON_SETUP_COLLAPSE: 'Baron',
+  DRAGON_SOUL_THROW: 'Dragon',
+  SIDE_LANE_OVEREXTENSION: 'Catch',
+  TOWER_TEMPO_COLLAPSE: 'Tower',
+  MID_GAME_SKIRMISH_FLIP: 'Fight',
+};
+const TEAM_CHIP_SHORT: Record<string, string> = {
+  'Team Liquid Alienware': 'TL',
+  'Shopify Rebellion': 'SR',
+  'Cloud9 Kia': 'C9',
+  FlyQuest: 'FLY',
+  LYON: 'LYON',
+};
 
 export const App: React.FC = () => {
   const [pack, setPack] = useState<TapeRoomPack | null>(null);
@@ -49,6 +64,7 @@ export const App: React.FC = () => {
 
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState(allowAutoplay);
+  const [stageMode, setStageMode] = useState<StageMode>('replay');
   const [speed, setSpeed] = useState<number>(1);
   const [showTrails, setShowTrails] = useState<boolean>(true);
   const [showNames, setShowNames] = useState<boolean>(true);
@@ -265,7 +281,9 @@ export const App: React.FC = () => {
 
   const handleSelectClip = (clipId: string) => {
     const clip = focusedClips.find((c) => c.clipId === clipId);
-    if (!clip || clip === activeClip) return;
+    if (!clip) return;
+    setStageMode('replay');
+    if (clip === activeClip) return;
     setSelectedClipId(clip.clipId);
     setCurrentTime(clip.startSec);
     setIsPlaying(allowAutoplay());
@@ -361,6 +379,7 @@ export const App: React.FC = () => {
     setPlannerTeamId(teamId);
     setSelectedClipId(nextClip?.clipId ?? '');
     setCurrentTime(nextClip?.startSec ?? 0);
+    setStageMode('replay');
     setIsPlaying(Boolean(nextClip) && allowAutoplay());
     setView(nextClip || hasUnfilteredClip ? 'brief' : 'planner');
   };
@@ -382,9 +401,15 @@ export const App: React.FC = () => {
     setPlannerTeamId(teamId);
     setSelectedClipId(nextClip?.clipId ?? '');
     setCurrentTime(nextClip?.startSec ?? 0);
+    setStageMode('replay');
     setIsPlaying(Boolean(nextClip) && allowAutoplay());
     setView('brief');
   };
+
+  const showQuickPlayoffSwitcher = !hasActiveFilters && focusedClips.length === 1 && teamsWithClips.length > 1;
+  const otherLiveTeams = showQuickPlayoffSwitcher
+    ? teamsWithClips.filter((t) => t.teamId !== plannerTeamId)
+    : [];
 
   return (
     <div className="app-shell">
@@ -470,7 +495,7 @@ export const App: React.FC = () => {
 
       <main className="studio-grid">
         <section className="tape-column" aria-label="The Tape">
-          {activeClip ? (
+          {activeClip && stageMode === 'replay' ? (
             <section ref={stageRef} className="center-stage" data-flip={change?.side} aria-label="60-second tactical replay">
               <RiftCanvas
                 key={activeClip.clipId}
@@ -481,6 +506,15 @@ export const App: React.FC = () => {
                 showTrails={showTrails}
                 showNames={showNames}
                 showZones={showZones}
+                seasonBreakCount={focusProfile?.totalBreaksAgainst}
+                onShowSeasonMap={
+                  focusProfile
+                    ? () => {
+                        setIsPlaying(false);
+                        setStageMode('season-map');
+                      }
+                    : undefined
+                }
                 onToggleTrails={() => setShowTrails((value) => !value)}
                 onToggleNames={() => setShowNames((value) => !value)}
                 onToggleZones={() => setShowZones((value) => !value)}
@@ -504,6 +538,16 @@ export const App: React.FC = () => {
                 }}
               />
             </section>
+          ) : activeClip && stageMode === 'season-map' && focusProfile ? (
+            <TeamBreakMap
+              team={focusProfile}
+              teamsWithClips={teamsWithClips}
+              allClips={pack.clips}
+              clipCountByTeam={clipCountByTeam}
+              validGames={pack.summary.validGames}
+              onJumpTeam={handleQuickJumpTeam}
+              onBackToReplay={() => setStageMode('replay')}
+            />
           ) : hasActiveFilters && (clipCountByTeam.get(plannerTeamId) ?? 0) > 0 ? (
             <div className="stage-empty-state">
               <div className="demo-cap-card">
@@ -560,6 +604,26 @@ export const App: React.FC = () => {
                     </div>
                   </button>
                 ))}
+                {otherLiveTeams.length > 0 && (
+                  <div className="other-cuts-strip" role="group" aria-label="Other live Playoff cuts">
+                    {otherLiveTeams.map((t) => {
+                      const sample = pack.clips.find((c) => c.breakingTeamId === t.teamId);
+                      const shortTeam = TEAM_CHIP_SHORT[t.name] ?? t.name;
+                      const shortBreak = sample ? (BREAK_CHIP_SHORT[sample.breakType] ?? sample.breakLabel) : '2D';
+                      return (
+                        <button
+                          key={t.teamId}
+                          type="button"
+                          className="quick-cut-pill mono"
+                          title={`Jump to ${t.name} 60s Playoff cut (${sample?.breakLabel ?? '2D replay'})`}
+                          onClick={() => handleQuickJumpTeam(t.teamId)}
+                        >
+                          ▶ {shortTeam} {shortBreak}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="empty-reel-state">
@@ -614,6 +678,7 @@ export const App: React.FC = () => {
                   activeBreakShort={coachBriefData.plan.activeBreakShort}
                   hasBreakEvidence={coachBriefData.plan.hasBreakEvidence}
                   onJumpToEvent={(time) => {
+                    setStageMode('replay');
                     setIsPlaying(false);
                     setCurrentTime(time);
                     stageRef.current?.scrollIntoView({ block: 'nearest' });

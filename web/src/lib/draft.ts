@@ -80,6 +80,8 @@ export function collectSelectableChampions(
   return [...names].filter((name) => !lockedChampions.has(name)).sort((a, b) => a.localeCompare(b));
 }
 
+const ROLE_ORDER = ['TOP', 'JGL', 'MID', 'BOT', 'SUP'] as const;
+
 export function getSeriesLocks(
   focus: TeamProfile,
   home: TeamProfile | undefined,
@@ -87,9 +89,46 @@ export function getSeriesLocks(
   game: number,
   simulate: boolean,
 ) {
-  const pool = [focus, home].flatMap((team) => team?.topChampions.slice(0, 10).map((row) => row.champion) ?? []);
-  const simulated = simulate
-    ? [...new Set(pool)].slice(0, Math.max(0, game - 1) * 4).filter((name) => !manual.includes(name))
-    : [];
-  return { simulated, effective: [...manual, ...simulated] };
+  const limit = Math.max(0, game - 1) * 4;
+  if (!simulate || limit === 0) {
+    return { simulated: [] as string[], effective: [...manual] };
+  }
+
+  const manualSet = new Set(manual);
+  const picked = new Set<string>(manual);
+  const simulated: string[] = [];
+  const teams = home && home.teamId !== focus.teamId ? [focus, home] : [focus];
+
+  const tryAdd = (champion: string | undefined): boolean => {
+    if (!champion || picked.has(champion) || simulated.length >= limit) return false;
+    picked.add(champion);
+    simulated.push(champion);
+    return true;
+  };
+
+  // Pass 1: Role-balanced round-robin across prior games (alternating opponent and Cloud9 across TOP->SUP)
+  for (let depth = 0; depth < 6 && simulated.length < limit; depth += 1) {
+    let progressed = false;
+    for (const role of ROLE_ORDER) {
+      for (const team of teams) {
+        if (simulated.length >= limit) break;
+        const slot = team.rosterPools.find((rp) => rp.role === role);
+        const candidate = slot?.champions.find((c) => !picked.has(c.champion))?.champion;
+        if (tryAdd(candidate)) progressed = true;
+      }
+    }
+    if (!progressed) break;
+  }
+
+  // Pass 2: Interleaved topChampions fallback when rosterPools are empty or sparse
+  const maxTop = Math.max(...teams.map((t) => t.topChampions.length), 0);
+  for (let idx = 0; idx < maxTop && simulated.length < limit; idx += 1) {
+    for (const team of teams) {
+      if (simulated.length >= limit) break;
+      tryAdd(team.topChampions[idx]?.champion);
+    }
+  }
+
+  const finalSimulated = simulated.filter((name) => !manualSet.has(name));
+  return { simulated: finalSimulated, effective: [...manual, ...finalSimulated] };
 }

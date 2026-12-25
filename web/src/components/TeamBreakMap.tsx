@@ -10,6 +10,7 @@ interface TeamBreakMapProps {
   clipCountByTeam: Map<string, number>;
   validGames: number;
   onJumpTeam: (teamId: string) => void;
+  onBackToReplay?: () => void;
 }
 
 const BREAK_SHORT_LABEL: Record<string, string> = {
@@ -55,6 +56,7 @@ export const TeamBreakMap: React.FC<TeamBreakMapProps> = ({
   clipCountByTeam,
   validGames,
   onJumpTeam,
+  onBackToReplay,
 }) => {
   const idPrefix = useId().replace(/:/g, '');
   const zones = team.breakZones?.length ? team.breakZones : deriveFallbackZones(team);
@@ -187,9 +189,24 @@ export const TeamBreakMap: React.FC<TeamBreakMapProps> = ({
 
       <div className="demo-cap-card demo-cap-strip">
         <div className="demo-cap-strip-head">
-          <span className="eyebrow mono">HOSTED §4(B) EXCERPT BOUNDARY</span>
+          <div className="demo-cap-head-row">
+            <span className="eyebrow mono">
+              {onBackToReplay ? 'SEASON 2D BREAK FOOTPRINT · LIVE REPLAY AVAILABLE' : 'HOSTED §4(B) EXCERPT BOUNDARY'}
+            </span>
+            {onBackToReplay && (
+              <button type="button" className="btn-primary btn-back-replay mono" onClick={onBackToReplay}>
+                ← Back to 60s Replay
+              </button>
+            )}
+          </div>
           <span className="muted small">
-            Full aggregated 2D map &amp; Fearless Draft active. Hosted 60s animated cuts are capped at {allClips.length} LCS Playoff teams — run <code className="mono">npm run pipeline</code> locally for all {validGames.toLocaleString()} games.
+            {onBackToReplay
+              ? `Aggregated 14m+ spatial breakdown across ${team.totalBreaksAgainst} parsed breaks for ${team.name}. Return to the live 60s 2D replay or jump to another Playoff cut below.`
+              : (
+                <>
+                  Full aggregated 2D map &amp; Fearless Draft active. Hosted 60s animated cuts are capped at {allClips.length} LCS Playoff teams — run <code className="mono">npm run pipeline</code> locally for all {validGames.toLocaleString()} games.
+                </>
+              )}
           </span>
         </div>
         {teamsWithClips.length > 0 && (
@@ -197,13 +214,14 @@ export const TeamBreakMap: React.FC<TeamBreakMapProps> = ({
             {teamsWithClips.map((t) => {
               const sample = allClips.find((c) => c.breakingTeamId === t.teamId);
               const count = clipCountByTeam.get(t.teamId) ?? 0;
+              const isCurrent = t.teamId === team.teamId;
               return (
                 <button
                   key={t.teamId}
                   type="button"
-                  className="demo-jump-btn compact"
-                  title={`Open 2D film cut for ${t.name}${sample ? ` (${sample.breakLabel})` : ''}`}
-                  onClick={() => onJumpTeam(t.teamId)}
+                  className={`demo-jump-btn compact ${isCurrent ? 'current' : ''}`}
+                  title={isCurrent && onBackToReplay ? `Return to ${t.name} 60s replay` : `Open 2D film cut for ${t.name}${sample ? ` (${sample.breakLabel})` : ''}`}
+                  onClick={() => (isCurrent && onBackToReplay ? onBackToReplay() : onJumpTeam(t.teamId))}
                 >
                   <span className="demo-jump-name">▶ {t.name}</span>
                   <span className="demo-jump-meta mono">

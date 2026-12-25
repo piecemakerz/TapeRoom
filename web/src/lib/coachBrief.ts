@@ -61,10 +61,15 @@ export function createCoachBrief(input: {
     : topSeasonBreak;
   const topLiftBreak = pickTopLiftBreak(opponent.breakBreakdown);
   const pitSetup = clip ? summarizePitSetup(clip) : null;
+  const hasPipelineGoldSwing = Boolean(clip?.diagnosis.some((line) => /^Gold swing:/i.test(line.trim())));
   const diagnosis = clip
     ? [
         `${clip.headline} (${clip.breakLabel})`,
-        `${clip.breakingTeamName} gold diff ${clip.goldBeforeBreaking == null ? '—' : formatGoldShort(clip.goldBeforeBreaking)} → ${clip.goldAfterBreaking == null ? '—' : formatGoldShort(clip.goldAfterBreaking)}; 60-second gold swing: ${formatGoldShort(clip.goldSwingBreaking)} against ${clip.breakingTeamName}.`,
+        ...(hasPipelineGoldSwing
+          ? []
+          : [
+              `${clip.breakingTeamName} gold diff ${clip.goldBeforeBreaking == null ? '—' : formatGoldShort(clip.goldBeforeBreaking)} → ${clip.goldAfterBreaking == null ? '—' : formatGoldShort(clip.goldAfterBreaking)}; 60-second gold swing: ${formatGoldShort(clip.goldSwingBreaking)} against ${clip.breakingTeamName}.`,
+            ]),
         ...clip.diagnosis,
         ...(clip.draftAction ? [`${input.selfScout ? 'Opponent threat' : 'Coaching call'}: ${clip.draftAction}`] : []),
       ]
@@ -155,9 +160,9 @@ export function createCoachBrief(input: {
     const champions = slot?.champions.map((champion) => `${champion.champion} (${champion.winRatePct}% WR)`).join(', ');
     return `${role} · ${slot?.player ?? 'C9 Roster'}: ${champions || 'flex required / no remaining pool'}`;
   });
-  const byGameNote =
+  const multiGameSummary =
     input.gameLocks && input.gameLocks.length > 0 && new Set(input.gameLocks.map((e) => e.game)).size > 1
-      ? ` (${Array.from(new Set(input.gameLocks.map((e) => e.game)))
+      ? Array.from(new Set(input.gameLocks.map((e) => e.game)))
           .sort((a, b) => a - b)
           .map(
             (g) =>
@@ -166,8 +171,13 @@ export function createCoachBrief(input: {
                 .map((e) => e.champion)
                 .join(', ')}`,
           )
-          .join(' · ')})`
+          .join(' · ')
       : '';
+  const manualBurnLine = !lockedChampions.length
+    ? 'Manual · Burned champions: None.'
+    : multiGameSummary
+      ? `Manual · Burned champions (${lockedChampions.length}): ${multiGameSummary}.`
+      : `Manual · Burned champions: ${lockedChampions.join(', ')}.`;
   const sideSplitsLine = `Side & mid-game splits: Blue ${opponent.blueWinRatePct}% WR / Red ${opponent.redWinRatePct}% WR · 15m +1k conversion ${opponent.lead15ConversionPct != null ? `${opponent.lead15ConversionPct}% (n=${opponent.lead15Sample})` : '—'} · 15m deficit comeback ${opponent.deficit15ComebackPct != null ? `${opponent.deficit15ComebackPct}% (n=${opponent.deficit15Sample})` : '—'}.`;
   const sections: CoachBriefSection[] = [
     { heading: 'Turning-Point Diagnosis', lines: diagnosis },
@@ -179,7 +189,7 @@ export function createCoachBrief(input: {
         `Active series state: Game ${seriesGame} of ${seriesLength} (Bo${seriesLength}).`,
         sideSplitsLine,
         'Lock = picked earlier in this series and unavailable under Fearless; bans apply only to the current game.',
-        `Manual · Burned champions: ${lockedChampions.length ? `${lockedChampions.join(', ')}${byGameNote}` : 'None'}.`,
+        manualBurnLine,
         `Simulated only: ${input.simulatedChampions?.join(', ') || 'None'}.`,
         `${input.selfScout ? 'Likely bans against us' : 'Priority target bans'}: ${banLine}`,
         ...(exploitLine ? [exploitLine] : []),

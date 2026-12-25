@@ -275,6 +275,18 @@ test('auto-opens Fearless Draft with aggregated 2D season break map and live jum
   await expect(page.getByRole('button', { name: 'Unlock Ambessa' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Unlock Jayce' })).toBeVisible();
   await expect(page.locator('.pinch-radar')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('Latest 2026 starters')).toBeVisible();
   await page.screenshot({ path: `${screenshotDirectory}/flyquest-g2-fearless-1440x900.png` });
+  // Verify Season 2D Map toggle for clip-owning teams and quick Playoff cut switching
+  await page.goto('/');
+  await page.getByRole('button', { name: /Season 2D Map/ }).click();
+  await expect(page.locator('.team-break-map-stage .rift-svg')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Back to 60s Replay/ })).toBeVisible();
+  await page.screenshot({ path: `${screenshotDirectory}/season-map-tl-1440x900.png` });
+  await page.getByRole('button', { name: /Back to 60s Replay/ }).click();
+  await expect(page.getByRole('region', { name: '60-second tactical replay' })).toBeVisible();
+  await page.locator('.quick-cut-pill').filter({ hasText: 'LYON' }).click();
+  await expect(page.locator('.team-select')).toHaveValue('54198');
+  await expect(page.getByRole('heading', { name: 'Baron Setup Collapse' })).toBeVisible();
   expect(issues).toEqual([]);
 });

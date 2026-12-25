@@ -824,7 +824,8 @@ describe('editorial studio rendering', () => {
     expect(getSeriesLocks(opponent, c9Profile, manual, 5, false).effective).toEqual(manual);
     const preview = getSeriesLocks(opponent, c9Profile, manual, 3, true);
     expect(preview).toEqual({ simulated: ['Azir'], effective: ['Syndra', 'Azir'] });
-    expect(getSeriesLocks(opponent, c9Profile, ['Azir'], 2, true).simulated).toEqual([]);
+    expect(getSeriesLocks(opponent, c9Profile, ['Azir'], 2, true).simulated).toEqual(['Syndra']);
+    expect(getSeriesLocks(opponent, c9Profile, ['Azir', 'Syndra'], 2, true).simulated).toEqual([]);
     expect(manual).toEqual(['Syndra']);
     expect(getHomeProfile([opponent])).toBeUndefined();
     expect(computeFearlessPlan(opponent, c9Profile, new Set(preview.effective)).targetBans).toEqual([]);
@@ -1320,5 +1321,95 @@ describe('editorial studio rendering', () => {
     }));
     expect(diagMarkup).not.toContain('Side Overextend enabler co-occurrence');
     expect(diagMarkup).toContain('not this clip');
+  });
+
+  it('deduplicates pipeline gold-swing lines and multi-game burn names in Coach Briefs', () => {
+    const pipelineClip: TurningPointClip = {
+      ...clip,
+      diagnosis: [
+        'Gold swing: +3,177G → -3,915G (-7,092G in 60s for Rival Five).',
+        'Window trigger: 4 Towers + 5-0 fight.',
+      ],
+    };
+    const brief = createCoachBrief({
+      opponent,
+      clip: pipelineClip,
+      plan,
+      seriesGame: 2,
+      lockedChampions: ['Ambessa', 'Jayce'],
+      gameLocks: [
+        { champion: 'Ambessa', game: 1 },
+        { champion: 'Jayce', game: 2 },
+      ],
+      licenseNotice: 'GRID',
+    });
+    expect(brief.markdown).toContain('Gold swing: +3,177G → -3,915G');
+    expect(brief.markdown).not.toContain('60-second gold swing:');
+    expect(brief.markdown).toContain('Manual · Burned champions (2): G1: Ambessa · G2: Jayce.');
+    expect(brief.markdown).not.toContain('Ambessa, Jayce (G1:');
+  });
+
+  it('balances simulated prior-game burns across roles and both teams, and renders 2026 starter scope + Season 2D Map toggles', () => {
+    const richOpp: TeamProfile = {
+      ...opponent,
+      seasonScope: '2026',
+      rosterPools: [
+        { playerId: 'o1', name: 'OTop', role: 'TOP', games: 10, champions: [{ champion: 'Rumble', picks: 5, wins: 3, winRatePct: 60 }] },
+        { playerId: 'o2', name: 'OJgl', role: 'JGL', games: 10, champions: [{ champion: 'Vi', picks: 5, wins: 3, winRatePct: 60 }] },
+        { playerId: 'o3', name: 'OMid', role: 'MID', games: 10, champions: [{ champion: 'Azir', picks: 5, wins: 3, winRatePct: 60 }] },
+      ],
+    };
+    const richHome: TeamProfile = {
+      ...c9Profile,
+      seasonScope: '2026',
+      rosterPools: [
+        { playerId: 'h1', name: 'HTop', role: 'TOP', games: 10, champions: [{ champion: 'Gnar', picks: 5, wins: 4, winRatePct: 80 }] },
+        { playerId: 'h2', name: 'HJgl', role: 'JGL', games: 10, champions: [{ champion: 'Skarner', picks: 5, wins: 4, winRatePct: 80 }] },
+        { playerId: 'h3', name: 'HMid', role: 'MID', games: 10, champions: [{ champion: 'Syndra', picks: 5, wins: 4, winRatePct: 80 }] },
+      ],
+    };
+
+    const g2Sim = getSeriesLocks(richOpp, richHome, [], 2, true);
+    expect(g2Sim.simulated).toEqual(['Rumble', 'Gnar', 'Vi', 'Skarner']);
+
+    const stageWithToggle = renderToStaticMarkup(createElement(RiftCanvas, {
+      clip,
+      currentTime: clip.startSec,
+      showTrails: true,
+      showNames: false,
+      showZones: true,
+      seasonBreakCount: 50,
+      onShowSeasonMap: () => undefined,
+      onToggleTrails: () => undefined,
+      onToggleNames: () => undefined,
+      onToggleZones: () => undefined,
+    }));
+    expect(stageWithToggle).toContain('Season 2D Map (50)');
+
+    const mapWithReturn = renderToStaticMarkup(createElement(TeamBreakMap, {
+      team: richOpp,
+      teamsWithClips: [richOpp],
+      allClips: [clip],
+      clipCountByTeam: new Map([[richOpp.teamId, 1]]),
+      validGames: 1682,
+      onJumpTeam: () => undefined,
+      onBackToReplay: () => undefined,
+    }));
+    expect(mapWithReturn).toContain('Back to 60s Replay');
+    expect(mapWithReturn).toContain('LIVE REPLAY AVAILABLE');
+
+    const planner2026 = renderToStaticMarkup(createElement(FearlessPlanner, {
+      ...simulationOff,
+      teams: [richOpp, richHome],
+      clips: [clip],
+      selectedTeamId: richOpp.teamId,
+      plan,
+      seriesGame: 1,
+      lockedChampions: [],
+      onWatchClip: () => undefined,
+      onLockedChampionsChange: () => undefined,
+      onSeriesGameChange: () => undefined,
+    }));
+    expect(planner2026).toContain('Latest 2026 starters');
   });
 });

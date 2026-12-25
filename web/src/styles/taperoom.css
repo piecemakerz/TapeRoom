@@ -355,6 +355,15 @@ summary { cursor: pointer; }
   border-radius: 999px;
   flex: none;
 }
+.map-toggles .season-map-toggle {
+  border-color: rgba(92, 212, 255, 0.45);
+  color: var(--link);
+  background: rgba(0, 174, 239, 0.1);
+}
+.map-toggles .season-map-toggle:hover {
+  background: rgba(0, 174, 239, 0.22);
+  color: #ffffff;
+}
 .map-meta { margin-left: auto; text-align: right; font-size: .72rem; color: var(--subtle); }
 .player-telemetry-card, .player-telemetry-grid { display: flex; align-items: center; gap: 6px; font-size: .78rem; }
 .player-telemetry-card {
@@ -494,6 +503,25 @@ summary { cursor: pointer; }
 .reel-title { font-size: .8rem; font-weight: 650; }
 .reel-meta { font-weight: 400; font-size: .72rem; color: var(--subtle); }
 .reel-item .flip { background: none; color: var(--red-side); }
+.other-cuts-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex: none;
+  padding-left: 6px;
+  border-left: 1px solid var(--rule);
+}
+.quick-cut-pill {
+  min-height: 28px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: .67rem;
+  white-space: nowrap;
+  flex: none;
+  color: var(--silver);
+}
+.quick-cut-pill:hover { color: #ffffff; }
 .stage-empty-state, .book-empty-state {
   display: grid;
   place-items: center;
@@ -552,6 +580,24 @@ summary { cursor: pointer; }
   box-shadow: none;
 }
 .demo-cap-strip-head { display: grid; gap: 3px; }
+.demo-cap-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.btn-back-replay {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: .74rem;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.demo-jump-btn.compact.current {
+  border-color: var(--blue);
+  background: var(--wash);
+}
 .demo-jump-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
@@ -926,7 +972,24 @@ summary { cursor: pointer; }
   padding-top: 8px;
   border-top: 1px solid var(--rule);
 }
+.pool-heading-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
 .pinch-head-row .sub-heading { font-size: .88rem; }
+.roster-scope-pill {
+  font-size: .65rem;
+  font-weight: 700;
+  color: var(--subtle);
+  background: var(--canvas);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
 
 /* Fearless Pinch Radar & Role Pool Toggle */
 .pool-toggle {
@@ -1073,7 +1136,7 @@ summary { cursor: pointer; }
 
 @media (min-width: 961px) and (min-height: 701px) {
   .scrubber-panel { padding-block: 6px; }
-  .reel-item { flex: 0 0 auto; min-width: 280px; max-width: 440px; display: grid; grid-template-columns: auto 1fr; gap: 0 12px; }
+  .reel-item { flex: 0 0 auto; min-width: 245px; max-width: 440px; display: grid; grid-template-columns: auto 1fr; gap: 0 10px; }
   .reel-top { grid-row: span 2; flex-direction: column; gap: 0; }
   .reel-title, .reel-top { font-size: .76rem; }
   .reel-title { white-space: nowrap; }

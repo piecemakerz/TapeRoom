@@ -189,7 +189,7 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                 ))}
               </select>
             )}
-            <label className="simulation-toggle" title="Preview up to 4 popular picks burned per prior game">
+            <label className="simulation-toggle" title="Preview 4 role-balanced prior-game picks (opponent + Cloud9) per earlier game">
               <input type="checkbox" checked={simulateLocks} onChange={(event) => onSimulateChange(event.target.checked)} />
               <span>Simulate prior</span>
             </label>
@@ -349,9 +349,16 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
             )}
 
             <div className="card-head-row pinch-head-row">
-              <h4 className="sub-heading">
-                {activePoolTeam ? `${activePoolTeam.name} Proven Pool Remaining` : 'Proven Role Pools'}
-              </h4>
+              <div className="pool-heading-group">
+                <h4 className="sub-heading">
+                  {activePoolTeam ? `${activePoolTeam.name} Proven Pool Remaining` : 'Proven Role Pools'}
+                </h4>
+                {activePoolTeam?.seasonScope === '2026' && (
+                  <span className="roster-scope-pill mono" title="Ordered by latest 2026 LCS starting five (may differ from earlier Split 2 VOD lineups)">
+                    Latest 2026 starters
+                  </span>
+                )}
+              </div>
               {!selfScout && c9Profile && (
                 <div className="pool-toggle" role="group" aria-label="Role pool team view">
                   <button
