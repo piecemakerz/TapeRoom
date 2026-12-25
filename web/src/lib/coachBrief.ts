@@ -45,18 +45,20 @@ export function createCoachBrief(input: {
   simulatedChampions?: string[];
   selfScout?: boolean;
   hasHomePool?: boolean;
+  shareUrl?: string;
   licenseNotice: string;
 }): CoachBrief {
   const { opponent, plan, seriesGame, lockedChampions, licenseNotice } = input;
   const seriesLength = input.seriesLength ?? 5;
   const focusLabel = input.selfScout ? 'Self-scout' : 'Opponent';
   const clip = input.clip?.breakingTeamId === opponent.teamId ? input.clip : null;
+  const topSeasonBreak = opponent.breakBreakdown[0];
   const evidence = clip
     ? `${clip.event} · Game ${clip.gameNumber} · Ref ${formatClock(clip.inflectionSec)} · ${clip.stage}`
-    : input.selfScout ? 'No matching self-scout clip available' : 'No opponent-matched turning-point clip available';
+    : `Aggregated ${opponent.seasonScope === '2026' ? '2026 ' : ''}season profile (${opponent.games}g, ${opponent.wins}W–${opponent.games - opponent.wins}L · ${opponent.winRatePct}% WR; no hosted 60s clip attached)`;
   const currentBreak = clip?.breakType
     ? opponent.breakBreakdown.find((row) => row.breakType === clip.breakType)
-    : undefined;
+    : topSeasonBreak;
   const topLiftBreak = pickTopLiftBreak(opponent.breakBreakdown);
   const pitSetup = clip ? summarizePitSetup(clip) : null;
   const diagnosis = clip
@@ -66,14 +68,20 @@ export function createCoachBrief(input: {
         ...clip.diagnosis,
         ...(clip.draftAction ? [`${input.selfScout ? 'Opponent threat' : 'Coaching call'}: ${clip.draftAction}`] : []),
       ]
-    : [input.selfScout ? 'No turning-point diagnosis matched our team.' : 'No turning-point diagnosis matched this opponent.'];
+    : topSeasonBreak
+      ? [
+          `${input.selfScout ? 'Self-scout season profile' : 'Opponent season profile'} (${opponent.games}g · ${opponent.winRatePct}% WR; no hosted 60s turning-point clip matched).`,
+          `Primary 14m+ vulnerability: ${topSeasonBreak.label} (${topSeasonBreak.count}/${opponent.totalBreaksAgainst || '—'} breaks, ${topSeasonBreak.sharePct}% share, avg ${formatGoldShort(topSeasonBreak.avgGoldSwing)}).`,
+          `${input.selfScout ? 'Opponent threat' : 'Counter archetype'}: ${topSeasonBreak.counterArchetype} — ${topSeasonBreak.draftAction}`,
+        ]
+      : [input.selfScout ? 'No turning-point diagnosis matched our team.' : 'No turning-point diagnosis matched this opponent.'];
   const totalBreaks = opponent.totalBreaksAgainst || 0;
   const sampleText = (count: number) =>
     `${count}/${totalBreaks || '—'} breaks${count < LOW_SAMPLE ? ', low sample' : ''}`;
   const pitSample = opponent.pitBreakSample;
   const leagueLines = [
     currentBreak?.liftPp !== undefined
-      ? `Current break: ${currentBreak.sharePct.toFixed(1)}% (${sampleText(currentBreak.count)}) vs league ${currentBreak.leagueSharePct?.toFixed(1) ?? '—'}% · ${formatLiftPp(currentBreak.liftPp)}.`
+      ? `${clip ? 'Current break' : 'Primary break'}: ${currentBreak.sharePct.toFixed(1)}% (${sampleText(currentBreak.count)}) vs league ${currentBreak.leagueSharePct?.toFixed(1) ?? '—'}% · ${formatLiftPp(currentBreak.liftPp)}.`
       : 'Current-break league-relative lift: unavailable.',
     topLiftBreak?.liftPp !== undefined
       ? `Highest league-relative vulnerability: ${topLiftBreak.short} (${sampleText(topLiftBreak.count)}) · ${formatLiftPp(topLiftBreak.liftPp)}.`
@@ -83,9 +91,40 @@ export function createCoachBrief(input: {
       : 'Outnumbered-at-setup rate: unavailable.',
     'Historical frequency in parsed games; descriptive, not a prediction.',
   ];
-  const setupLine = pitSetup && clip
-    ? `${formatClock(clip.inflectionSec - 15)} (-15s before the analysis reference) ${pitSetup.focusPit} setup: ${clip.breakingTeamName} ${pitSetup.teamCount} vs ${clip.gainingTeamName ?? 'Opponent'} ${pitSetup.oppCount} · ${pitSetup.delta > 0 ? `+${pitSetup.delta}` : pitSetup.delta} player(s) for the breaking team (map order: Blue ${clip.blueTeam?.name ?? 'Blue'} ${clip.geoMeta.blueSetupCount} v Red ${clip.redTeam?.name ?? 'Red'} ${clip.geoMeta.redSetupCount}).`
-    : 'No -15s pit setup counts available for the matched clip.';
+  const spatialSection: CoachBriefSection = pitSetup && clip
+    ? {
+        heading: '-15s Objective Setup',
+        lines: [
+          `${formatClock(clip.inflectionSec - 15)} (-15s before the analysis reference) ${pitSetup.focusPit} setup: ${clip.breakingTeamName} ${pitSetup.teamCount} vs ${clip.gainingTeamName ?? 'Opponent'} ${pitSetup.oppCount} · ${pitSetup.delta > 0 ? `+${pitSetup.delta}` : pitSetup.delta} player(s) for the breaking team (map order: Blue ${clip.blueTeam?.name ?? 'Blue'} ${clip.geoMeta.blueSetupCount} v Red ${clip.redTeam?.name ?? 'Red'} ${clip.geoMeta.redSetupCount}).`,
+        ],
+      }
+    : clip
+      ? {
+          heading: 'Spatial & Window Context',
+          lines: [
+            clip.geoMeta.isolatedAt
+              ? `Isolated ${clip.geoMeta.laneSide ?? (clip.geoMeta.isolatedAt[0] < clip.geoMeta.isolatedAt[1] ? 'TOP' : 'BOT')} side-lane catch (${clip.geoMeta.nearestAllyDist != null ? `${(clip.geoMeta.nearestAllyDist / 1000).toFixed(1)}k u to nearest ally` : '3.6k u isolation zone'}) · ${clip.eventSummary || 'Overextended catch'}.`
+              : clip.geoMeta.towersFallen
+                ? `Tower cascade: ${clip.geoMeta.towersFallen} ${clip.geoMeta.towersFallen === 1 ? 'tower' : 'towers'} fallen in the 60s window (${clip.eventSummary || 'Objective tempo collapse'}).`
+                : `Window tempo: ${clip.eventSummary || 'Mid/late skirmish swing'} at ${formatClock(clip.inflectionSec)} (${formatGoldShort(clip.goldSwingBreaking)}).`,
+          ],
+        }
+      : {
+          heading: 'Season 2D Break Footprint',
+          lines: [
+            opponent.breakZones?.length
+              ? `Top 14m+ break zones (n=${opponent.totalBreaksAgainst}): ${opponent.breakZones
+                  .slice(0, 3)
+                  .map((z) => `${z.label} ${z.sharePct.toFixed(1)}% (${z.count}x, avg ${formatGoldShort(z.avgGoldSwing)})`)
+                  .join(' · ')}.`
+              : opponent.breakBreakdown.length
+                ? `Top 14m+ break patterns (n=${opponent.totalBreaksAgainst || opponent.breakBreakdown.reduce((acc, row) => acc + row.count, 0)}): ${opponent.breakBreakdown
+                    .slice(0, 3)
+                    .map((b) => `${b.short} ${b.sharePct.toFixed(1)}% (${b.count}x)`)
+                    .join(' · ')}.`
+                : 'Aggregated season break footprint unavailable.',
+          ],
+        };
   const banBasis = formatBanBasis(plan.activeBreakShort, plan.hasBreakEvidence);
   const banLine = plan.targetBans.length
     ? plan.targetBans
@@ -133,7 +172,7 @@ export function createCoachBrief(input: {
   const sections: CoachBriefSection[] = [
     { heading: 'Turning-Point Diagnosis', lines: diagnosis },
     { heading: 'League-Relative Read', lines: leagueLines },
-    { heading: '-15s Objective Setup', lines: [setupLine] },
+    spatialSection,
     {
       heading: `Fearless G1–G${seriesLength} Plan · Active G${seriesGame}`,
       lines: [
@@ -156,6 +195,7 @@ export function createCoachBrief(input: {
     '',
     `**${focusLabel}:** ${opponent.name}`,
     `**Evidence:** ${evidence}`,
+    ...(input.shareUrl ? [`**Live Link:** ${input.shareUrl}`] : []),
     '',
     ...sections.flatMap((section) => [
       `## ${section.heading}`,

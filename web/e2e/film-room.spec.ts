@@ -71,6 +71,10 @@ test('captures the film room at every requested viewport and checks map integrit
     expect(fieldSize, `playable field at ${viewport.name}`).toBeGreaterThanOrEqual(350);
     await expect(page.getByRole('button', { name: 'Play 60s Break' })).toBeInViewport({ ratio: 1 });
     if (viewport.width >= 1280) await expect(page.locator('.gold-svg')).toBeInViewport({ ratio: 1 });
+    if (viewport.width === 1366) {
+      const rankHeights = await page.locator('.ban-rank').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+      for (const h of rankHeights) expect(h, 'ban rank stays single-line at 1366x768').toBeLessThanOrEqual(22);
+    }
 
     const screenshotPath = `${screenshotDirectory}/film-room-${viewport.name}.png`;
     const screenshot = await page.screenshot({ path: screenshotPath });
@@ -133,6 +137,7 @@ test('keeps replay seeking synchronized and carries manual locks into Fearless D
   await expect(page.getByRole('button', { name: `Unlock ${secondChampion}` })).toBeVisible();
   await expect(page.getByText(/\d+ locked · 2 manual/)).toBeVisible();
   await expect(page.locator('.pinch-radar .pinch-cell')).toHaveCount(5);
+  await expect(page.locator('.pinch-radar')).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${screenshotDirectory}/fearless-draft-2-locks-1440x900.png` });
   await page.getByRole('button', { name: 'Opponent', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Team Liquid Alienware Proven Pool Remaining/ })).toBeVisible();
@@ -255,11 +260,21 @@ test('auto-opens Fearless Draft with aggregated 2D season break map and live jum
   await page.locator('.demo-jump-btn').filter({ hasText: 'LYON' }).click();
   await expect(page.locator('.rift-svg')).toBeVisible();
   await expect(page.getByRole('button', { name: '01 Break Brief' })).toHaveAttribute('aria-pressed', 'true');
-  // Verify Shopify Rebellion isolated side-lane catch overlay & tile
+  // Verify Shopify Rebellion isolated side-lane catch overlay, Catch beat, and tile
   await page.locator('.team-select').selectOption({ label: 'Shopify Rebellion' });
   await expect(page.locator('.isolated-catch-radius')).toBeVisible();
-  await expect(page.getByText('3.6k ISOLATED CATCH')).toBeVisible();
+  await expect(page.getByText(/3\.6k ISOLATED CATCH/)).toBeVisible();
   await expect(page.getByText('ISOLATED CATCH · TOP SIDE')).toBeVisible();
+  await page.getByRole('button', { name: /Catch 20:04/ }).click();
+  await expect(page.locator('.clock-readout')).toHaveText('20:04');
   await page.screenshot({ path: `${screenshotDirectory}/isolated-catch-1440x900.png` });
+  // Verify shareable URL lock hydration on cold reload
+  await page.goto('/?team=340&clip=2953533-g2-tp1&view=planner&g=2&locks=1:Ambessa,2:Jayce');
+  await expect(page.getByRole('heading', { name: 'Counter FlyQuest' })).toBeVisible();
+  await expect(page.getByText('2 locked · 2 manual')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Unlock Ambessa' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Unlock Jayce' })).toBeVisible();
+  await expect(page.locator('.pinch-radar')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: `${screenshotDirectory}/flyquest-g2-fearless-1440x900.png` });
   expect(issues).toEqual([]);
 });

@@ -107,6 +107,7 @@ export const App: React.FC = () => {
           null;
         if (urlState.seriesLength) setSeriesLength(urlState.seriesLength);
         if (urlState.seriesGame) setSeriesGame(urlState.seriesGame);
+        if (urlState.locksByGame) setLocksByGame(urlState.locksByGame);
         setPlannerTeamId(initialTeamId);
         if (initialClip) {
           setSelectedClipId(initialClip.clipId);
@@ -184,6 +185,18 @@ export const App: React.FC = () => {
     [activeGameLocks],
   );
 
+  const urlSearch = useMemo(() => {
+    if (!pack || !plannerTeamId) return '';
+    return buildUrlSearch({
+      teamId: plannerTeamId,
+      clipId: activeClip?.clipId,
+      view,
+      seriesLength,
+      seriesGame,
+      locksByGame,
+    });
+  }, [pack, plannerTeamId, activeClip?.clipId, view, seriesLength, seriesGame, locksByGame]);
+
   const coachBriefData = useMemo(() => {
     if (!pack) return null;
     const opponent = pack.teams.find((team) => team.teamId === plannerTeamId);
@@ -193,6 +206,10 @@ export const App: React.FC = () => {
     const locks = getSeriesLocks(opponent, home, lockedChampions, seriesGame, simulateLocks);
     const activeBreakType = activeClip?.breakType ?? opponent.breakBreakdown[0]?.breakType;
     const plan = computeFearlessPlan(opponent, home, new Set(locks.effective), activeBreakType);
+    const shareUrl =
+      typeof window !== 'undefined' && urlSearch
+        ? `${window.location.origin}${window.location.pathname}${urlSearch}`
+        : undefined;
     const brief = createCoachBrief({
       opponent,
       clip: activeClip,
@@ -204,26 +221,20 @@ export const App: React.FC = () => {
       seriesLength,
       lockedChampions,
       gameLocks: activeGameLocks,
+      shareUrl,
       licenseNotice: pack.licenseNotice.includes(notice)
         ? pack.licenseNotice
         : [notice, pack.licenseNotice.replace(/^Match data provided by GRID\.\s*/i, '').trim()].filter(Boolean).join(' '),
     });
     return { opponent, plan, brief, selfScout, locks };
-  }, [pack, plannerTeamId, activeClip, lockedChampions, activeGameLocks, seriesGame, seriesLength, simulateLocks]);
+  }, [pack, plannerTeamId, activeClip, lockedChampions, activeGameLocks, seriesGame, seriesLength, simulateLocks, urlSearch]);
 
   useEffect(() => {
     if (!pack || !plannerTeamId) return;
-    const nextSearch = buildUrlSearch({
-      teamId: plannerTeamId,
-      clipId: activeClip?.clipId,
-      view,
-      seriesLength,
-      seriesGame,
-    });
-    if (window.location.search !== nextSearch) {
-      window.history.replaceState(null, '', `${window.location.pathname}${nextSearch}${window.location.hash}`);
+    if (window.location.search !== urlSearch) {
+      window.history.replaceState(null, '', `${window.location.pathname}${urlSearch}${window.location.hash}`);
     }
-  }, [pack, plannerTeamId, activeClip?.clipId, view, seriesLength, seriesGame]);
+  }, [pack, plannerTeamId, urlSearch]);
 
   // Smooth 60fps replay clock loop
   useEffect(() => {

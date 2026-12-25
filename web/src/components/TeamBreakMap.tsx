@@ -12,6 +12,14 @@ interface TeamBreakMapProps {
   onJumpTeam: (teamId: string) => void;
 }
 
+const BREAK_SHORT_LABEL: Record<string, string> = {
+  BARON_SETUP_COLLAPSE: 'Baron Setup',
+  DRAGON_SOUL_THROW: 'Dragon Setup',
+  SIDE_LANE_OVEREXTENSION: 'Side Overextend',
+  TOWER_TEMPO_COLLAPSE: 'Tower Tempo',
+  MID_GAME_SKIRMISH_FLIP: 'Teamfight Flip',
+};
+
 const ZONE_ANCHORS: Record<BreakZoneId, { sx: number; sy: number; short: string }> = {
   BARON_PIT: { sx: 197, sy: 172, short: 'BARON' },
   DRAGON_PIT: { sx: 398, sy: 406, short: 'DRAGON' },
@@ -171,7 +179,7 @@ export const TeamBreakMap: React.FC<TeamBreakMapProps> = ({
               fontFamily="JetBrains Mono"
               fontWeight="600"
             >
-              AGGREGATED SEASON BREAK ZONES · §4(B) SAFE SUMMARY (NO RAW FEEDS)
+              AGGREGATED 14M+ SEASON BREAK FOOTPRINT · 6 SCHEMATIC ZONES
             </text>
           </svg>
         </div>
@@ -194,11 +202,12 @@ export const TeamBreakMap: React.FC<TeamBreakMapProps> = ({
                   key={t.teamId}
                   type="button"
                   className="demo-jump-btn compact"
+                  title={`Open 2D film cut for ${t.name}${sample ? ` (${sample.breakLabel})` : ''}`}
                   onClick={() => onJumpTeam(t.teamId)}
                 >
                   <span className="demo-jump-name">▶ {t.name}</span>
                   <span className="demo-jump-meta mono">
-                    {count === 1 && sample ? sample.breakLabel : `${count} cuts`}
+                    {count === 1 && sample ? (BREAK_SHORT_LABEL[sample.breakType] ?? sample.breakLabel) : `${count} cuts`}
                   </span>
                 </button>
               );

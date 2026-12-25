@@ -183,7 +183,7 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                   if (chosen) toggleChampionLock(chosen);
                 }}
               >
-                <option value="">+ Lock any champ (G{seriesGame})…</option>
+                <option value="">+ Lock champ (G{seriesGame})…</option>
                 {selectableChampions.map((champ) => (
                   <option key={champ} value={champ}>{champ}</option>
                 ))}
@@ -191,7 +191,7 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
             )}
             <label className="simulation-toggle" title="Preview up to 4 popular picks burned per prior game">
               <input type="checkbox" checked={simulateLocks} onChange={(event) => onSimulateChange(event.target.checked)} />
-              <span>Simulate prior picks</span>
+              <span>Simulate prior</span>
             </label>
           </div>
 
@@ -309,6 +309,45 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
           </div>
 
           <div className="brief-card draft-block pinch-pool-block">
+            {opponent.rosterPools.length > 0 && (
+              <>
+                <div className="pinch-radar-head">
+                  <span className="eyebrow mono">
+                    {selfScout ? 'Our Fearless Pinch Radar' : `${opponent.name} Fearless Pinch Radar`}
+                  </span>
+                  <span className="ban-basis-note">{plan.pinchBasis}</span>
+                </div>
+                <div
+                  className="pinch-radar"
+                  role="region"
+                  aria-label={selfScout ? 'Cloud9 Fearless pinch radar' : `${opponent.name} Fearless pinch radar`}
+                >
+                  {ROLES.map((role) => {
+                    const oppSlot = plan.opponentPicksByRole[role];
+                    const isPinch = oppSlot.pinchLevel === 'pinch';
+                    const isThin = oppSlot.pinchLevel === 'thin';
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        className={`pinch-cell ${oppSlot.pinchLevel}`}
+                        title={`${opponent.name} ${role} (${oppSlot.player}): ${oppSlot.provenRemaining} ${plan.pinchBasis} remaining of ${oppSlot.totalRemaining} unlocked`}
+                        onClick={() => {
+                          if (!selfScout) setPoolView('opponent');
+                        }}
+                      >
+                        <span className="pinch-role mono">{role}</span>
+                        <strong className="pinch-count mono">{oppSlot.provenRemaining}</strong>
+                        <span className="pinch-status mono">
+                          {isPinch ? 'PINCH' : isThin ? 'THIN' : 'DEEP'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
             <div className="card-head-row pinch-head-row">
               <h4 className="sub-heading">
                 {activePoolTeam ? `${activePoolTeam.name} Proven Pool Remaining` : 'Proven Role Pools'}
@@ -334,40 +373,6 @@ export const FearlessPlanner: React.FC<FearlessPlannerProps> = ({
                 </div>
               )}
             </div>
-            <p className="ban-basis-note">
-              {selfScout ? 'Our Fearless pinch radar' : `${opponent.name} Fearless pinch radar`} · {plan.pinchBasis}
-            </p>
-
-            {opponent.rosterPools.length > 0 && (
-              <div
-                className="pinch-radar"
-                role="region"
-                aria-label={selfScout ? 'Cloud9 Fearless pinch radar' : `${opponent.name} Fearless pinch radar`}
-              >
-                {ROLES.map((role) => {
-                  const oppSlot = plan.opponentPicksByRole[role];
-                  const isPinch = oppSlot.pinchLevel === 'pinch';
-                  const isThin = oppSlot.pinchLevel === 'thin';
-                  return (
-                    <button
-                      key={role}
-                      type="button"
-                      className={`pinch-cell ${oppSlot.pinchLevel}`}
-                      title={`${opponent.name} ${role} (${oppSlot.player}): ${oppSlot.provenRemaining} ${plan.pinchBasis} remaining of ${oppSlot.totalRemaining} unlocked`}
-                      onClick={() => {
-                        if (!selfScout) setPoolView('opponent');
-                      }}
-                    >
-                      <span className="pinch-role mono">{role}</span>
-                      <strong className="pinch-count mono">{oppSlot.provenRemaining}</strong>
-                      <span className="pinch-status mono">
-                        {isPinch ? 'PINCH' : isThin ? 'THIN' : 'DEEP'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
 
             {activePoolTeam ? (
               <div className="c9-role-grid">

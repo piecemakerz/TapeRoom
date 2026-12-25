@@ -32,16 +32,35 @@ export function replayMoments(clip: TurningPointClip) {
   const changes = clip.leadFlip ? findLeadChanges(clip.frames).filter(({ time }) => inRange(time)) : [];
   const events = dedupeObjectiveEvents(clip.events.filter(({ t }) => inRange(t)));
   const setupTime = summarizePitSetup(clip) && inRange(clip.inflectionSec - 15) ? clip.inflectionSec - 15 : null;
+  const objectiveBeats = events
+    .filter(({ kind }) => ['BARON', 'DRAGON', 'ELDER_DRAGON'].includes(kind))
+    .map(({ t, kind }) => ({ time: t, label: kind === 'ELDER_DRAGON' ? 'Elder' : kind === 'BARON' ? 'Baron' : 'Dragon' }));
+  const catchEvent = !clip.geoMeta?.focusPit && clip.geoMeta?.isolatedAt
+    ? events.find((ev) => ev.kind === 'KILL' && ev.t >= clip.inflectionSec - 5 && ev.side !== clip.breakingSide) ??
+      events.find((ev) => ev.kind === 'KILL' && ev.t >= clip.inflectionSec - 5)
+    : undefined;
+  const catchTime = catchEvent ? catchEvent.t : null;
+  const nonPitBeats: { time: number; label: string }[] = [];
+  if (objectiveBeats.length === 0) {
+    if (catchTime != null) {
+      nonPitBeats.push({ time: catchTime, label: 'Catch' });
+    } else if (changes.length <= 1) {
+      const firstKill = events.find((ev) => ev.kind === 'KILL' && ev.t >= clip.inflectionSec - 5 && ev.t !== clip.inflectionSec);
+      const firstTower = events.find((ev) => ev.kind === 'TOWER' && ev.t >= clip.inflectionSec && ev.t !== clip.inflectionSec);
+      if (firstKill) nonPitBeats.push({ time: firstKill.t, label: 'Pick' });
+      if (firstTower) nonPitBeats.push({ time: firstTower.t, label: 'Tower' });
+    }
+  }
   const beats = [
     ...(setupTime != null ? [{ time: setupTime, label: 'Setup −15s' }] : []),
     { time: clip.inflectionSec, label: 'Break' },
-    ...events.filter(({ kind }) => ['BARON', 'DRAGON', 'ELDER_DRAGON'].includes(kind))
-      .map(({ t, kind }) => ({ time: t, label: kind === 'ELDER_DRAGON' ? 'Elder' : kind === 'BARON' ? 'Baron' : 'Dragon' })),
+    ...objectiveBeats,
+    ...nonPitBeats,
     ...changes.map(({ time, side }) => ({ time, label: side === 'blue' ? 'Flip → Blue' : 'Flip → Red' })),
     { time: clip.endSec, label: 'End' },
   ].filter(({ time }) => inRange(time)).sort((a, b) => a.time - b.time);
   return {
-    changes, events, setupTime,
+    changes, events, setupTime, catchTime,
     beats: beats.filter((beat, index) => beats.findIndex((b) => b.time === beat.time && b.label === beat.label) === index),
   };
 }

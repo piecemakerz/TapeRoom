@@ -12,6 +12,25 @@
 2. **Cartographic SVG Replay & Clean-Slate Studio Re-Architecture (`Junie · GPT-6.3 Astra` — Episodes 2–6):** Astra separated original memoized vector Summoner's Rift terrain (`TacticalTerrain.tsx`) from dynamic 60fps player telemetry (`replayVisuals.ts`), built true zero-crossing Blue↔Red gold flips with Beat Navigation, rewrote the entire stylesheet cleanly from scratch, and kept the 2D film mounted beside the Fearless Bo3/Bo5 studio.
 3. **"Passing Tests ≠ Usable UI" 7-Viewport Chromium QA (`Junie · GPT-6.3 Astra` — Episodes 7–8):** When IDE Browser control was unavailable, Astra built an isolated Playwright Chromium harness (`web/e2e/film-room.spec.ts`) across `1920×1080` down to `360×800`, then inspected real rendered PNGs to catch and fix double-signed gold readouts (`RED −+2.9kG`), `1366×768` laptop map squeeze, crowded-fight token clicks, and clipped mobile controls.
 
+```mermaid
+flowchart LR
+  subgraph IDE["PyCharm 2026.3 + License Guardrails"]
+    AI[".aiignore (Blocks GRID §4(c))"]
+    JG[".junie/guidelines.md (Invariants)"]
+    RC[".idea/runConfigurations (3 Shared)"]
+  end
+  subgraph AIR["JetBrains Air + Junie Multi-Model Routing"]
+    OPUS["Claude Opus 5.5\nLift, -15s Setup, Backtest"]
+    ASTRA["GPT-6.3 Astra\n2D SVG Rift, CSS, 7-VP E2E"]
+  end
+  subgraph GATE["Automated Verification & Visual Audit"]
+    V["npm run verify\n0 Leaks · 11 Py · 48 Vitest"]
+    E2E["Playwright Chromium\n5 E2E · 7 Viewports (1920→360)"]
+  end
+  IDE --> AIR --> GATE
+  GATE -- "Screenshot defects caught" --> AIR
+```
+
 ## Executive Multi-Model Workflow Summary
 
 | Stage | Environment & Model | Engineering Problem Solved | Verified Evidence |
@@ -23,6 +42,7 @@
 | **Episodes 7–8** | **PyCharm Air + Junie (`GPT-6.3 Astra`)** | Isolated **Playwright Chromium E2E** across 7 viewports; eliminated double-signed gold (`RED −+2.9kG`), 1366px map squeeze, mobile clipping | Vitest **`42/42`** · Playwright **`4/4`** across `1920×1080` → `360×800` |
 | **Episodes 9–10** | Antigravity (Quota-Preserving Polish) | Cross-checked **5/5** LCS clips (`X04-1`), 3-card declutter (`D08`), fixed `3800u` Baron noise, isolated 2026 rosters, diversified 5 teams, added `4.2k` ring, `Actor ⚔ Target` kills, Pinch Radar & `.junie/guidelines.md` | `8/8` Python · `43/43` Vitest · `5/5` E2E · `0` leaks |
 | **Episode 11** | Antigravity (P0+P1 Deep Audit, `D12–D16`) | Fixed `breakSuffered` ban inversion + added **`Leave Open · Exploit`**, expanded 14-champ pools + adaptive Pinch Radar, fixed `4.2k` setup label overlap, added **12-team 2D Season Break Map** (`TeamBreakMap.tsx`) & **`3.6k ISOLATED CATCH`**, per-game `G1–G5` locks + full-pool quick lock + Blue/Red WR + URL sync, and full-corpus `n=2,180` pit asymmetry (`59.3%` unequal) + `n=819` rolling 2026 backtest | **`11/11`** Python · **`47/47`** Vitest · **`5/5` E2E (7 vp)** · **`31.89s`** · `227 KB` · `0` leaks |
+| **Episode 12** | Antigravity (Pre-Video Polish, `D17`) | Replaced empty non-pit/profile `Coach Brief` placeholders with dynamic `Spatial & Window Context` / `Season 2D Break Footprint` + `Live Link`, fixed `1366px` ban-rank wrap & `1440px` FlyQuest Pinch Radar fold clipping, added non-pit `Catch 20:04` Beats + honest top-3 enabler check, cleaned `TeamBreakMap` copy/buttons, and synced per-game `?locks=` in shareable URLs | **`11/11`** Python · **`48/48`** Vitest · **`5/5` E2E (7 vp)** · Slide 3 refreshed · `0` leaks |
 
 ---
 

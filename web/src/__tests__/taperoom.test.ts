@@ -795,7 +795,9 @@ describe('opponent coach brief', () => {
       lockedChampions: [],
       licenseNotice: 'GRID notice',
     });
-    expect(brief.markdown).toContain('No turning-point diagnosis matched this opponent.');
+    expect(brief.markdown).toContain('Opponent season profile');
+    expect(brief.markdown).toContain('Season 2D Break Footprint');
+    expect(brief.markdown).not.toContain('No -15s pit setup counts');
     expect(brief.markdown).not.toContain('Rival Five split before Baron');
   });
 });
@@ -835,7 +837,7 @@ describe('editorial studio rendering', () => {
       lockedChampions: [], simulatedChampions: ['Azir'], licenseNotice: 'GRID',
     });
     expect(brief.markdown).toContain('**Self-scout:** Cloud9 Kia');
-    expect(brief.markdown).toContain('No matching self-scout clip available');
+    expect(brief.markdown).toContain('Aggregated season profile');
     expect(brief.markdown).toContain('Simulated only: Azir');
     expect(brief.markdown).toContain('Likely bans against us');
     expect(brief.markdown).not.toContain('Priority target bans');
@@ -1133,7 +1135,8 @@ describe('editorial studio rendering', () => {
     expect(profileMapMarkup).toContain('LOW n=12');
     expect(profileMapMarkup).toContain('BARON');
     expect(profileMapMarkup).toContain('TOP SIDE');
-    expect(profileMapMarkup).toContain('§4(B) SAFE SUMMARY');
+    expect(profileMapMarkup).toContain('AGGREGATED 14M+ SEASON BREAK FOOTPRINT');
+    expect(profileMapMarkup).toContain('HOSTED §4(B) EXCERPT BOUNDARY');
 
     const isoClip: TurningPointClip = {
       ...clip,
@@ -1188,16 +1191,23 @@ describe('editorial studio rendering', () => {
     expect(selectable).toContain('Syndra');
     expect(selectable).not.toContain('Azir');
 
-    const parsed = parseUrlState('?team=47351&clip=3000374-g4-tp1&view=planner&len=3&g=2');
+    const parsed = parseUrlState('?team=47351&clip=3000374-g4-tp1&view=planner&len=3&g=2&locks=1:Ambessa,2:Jayce,5:Ignored');
     expect(parsed).toEqual({
       teamId: '47351',
       clipId: '3000374-g4-tp1',
       view: 'planner',
       seriesLength: 3,
       seriesGame: 2,
+      locksByGame: { 1: ['Ambessa'], 2: ['Jayce'] },
     });
-    expect(buildUrlSearch({ teamId: '47351', clipId: 'c1', view: 'planner', seriesLength: 3, seriesGame: 2 }))
-      .toBe('?team=47351&clip=c1&view=planner&len=3&g=2');
+    expect(buildUrlSearch({
+      teamId: '47351',
+      clipId: 'c1',
+      view: 'planner',
+      seriesLength: 3,
+      seriesGame: 2,
+      locksByGame: { 1: ['Ambessa'], 2: ['Jayce'], 4: ['OutOfRange'] },
+    })).toBe('?team=47351&clip=c1&view=planner&len=3&g=2&locks=1%3AAmbessa%2C2%3AJayce');
 
     const plannerHtml = renderToStaticMarkup(createElement(FearlessPlanner, {
       ...simulationOff,
@@ -1230,9 +1240,85 @@ describe('editorial studio rendering', () => {
         { champion: 'Azir', game: 1 },
         { champion: 'Ryze', game: 2 },
       ],
+      shareUrl: 'https://piecemakerz.github.io/TapeRoom/?team=rival-ui&view=planner&g=2&locks=1%3AAzir',
       licenseNotice: 'GRID',
     });
     expect(brief.markdown).toContain('G1: Azir · G2: Ryze');
     expect(brief.markdown).toContain('Blue 50% WR / Red 50% WR');
+    expect(brief.markdown).toContain('**Live Link:** https://piecemakerz.github.io/TapeRoom/');
+  });
+
+  it('populates non-pit spatial Coach Brief context, non-pit Beats, and truthful preview ban basis', () => {
+    const isoClip: TurningPointClip = {
+      ...clip,
+      leadFlip: false,
+      breakType: 'SIDE_LANE_OVEREXTENSION',
+      breakLabel: 'Side-Lane Catch & Cascade',
+      eventSummary: '2-0 fight',
+      geoMeta: { focusPit: null, isolatedAt: [2744, 12613], laneSide: 'TOP', nearestAllyDist: 7328 },
+      events: [{
+        t: 1844,
+        kind: 'KILL',
+        teamId: 'blue-ui',
+        side: 'blue',
+        actorId: 'b1',
+        actorName: 'Loki',
+        actorChamp: 'Akali',
+        targetId: 'r1',
+        targetName: 'Zinie',
+        targetChamp: 'Orianna',
+        x: 2744,
+        y: 12613,
+      }],
+    };
+    const moments = replayMoments(isoClip);
+    expect(moments.catchTime).toBe(1844);
+    expect(moments.beats.map((b) => b.label)).toEqual(['Break', 'Catch', 'End']);
+
+    const isoBrief = createCoachBrief({
+      opponent,
+      clip: isoClip,
+      plan,
+      seriesGame: 1,
+      lockedChampions: [],
+      licenseNotice: 'GRID',
+    });
+    expect(isoBrief.markdown).toContain('## Spatial & Window Context');
+    expect(isoBrief.markdown).toContain('Isolated TOP side-lane catch (7.3k u to nearest ally)');
+    expect(isoBrief.markdown).not.toContain('No -15s pit setup counts');
+
+    const towerClip: TurningPointClip = {
+      ...clip,
+      geoMeta: { focusPit: null, towersFallen: 4 },
+      eventSummary: '4 Towers + 5-0 fight',
+    };
+    const towerBrief = createCoachBrief({
+      opponent,
+      clip: towerClip,
+      plan,
+      seriesGame: 1,
+      lockedChampions: [],
+      licenseNotice: 'GRID',
+    });
+    expect(towerBrief.markdown).toContain('Tower cascade: 4 towers fallen');
+
+    // Only ban #4 has a breakTag; top-3 preview in BreakDiagnosis must not claim enabler co-occurrence
+    const previewBansWithoutTag = [
+      { champion: 'Annie', role: 'MID' as const, picks: 4, wins: 2, winRatePct: 50, bansAgainst: 3, breakCaused: 0, breakSuffered: 0 },
+      { champion: 'Rumble', role: 'TOP' as const, picks: 6, wins: 2, winRatePct: 33.3, bansAgainst: 5, breakCaused: 0, breakSuffered: 0 },
+      { champion: 'Neeko', role: 'SUP' as const, picks: 7, wins: 2, winRatePct: 28.6, bansAgainst: 3, breakCaused: 0, breakSuffered: 0 },
+      { champion: 'Nami', role: 'SUP' as const, picks: 6, wins: 2, winRatePct: 33.3, bansAgainst: 1, breakCaused: 1, breakSuffered: 0, breakTag: '1× Side-lane enabler' },
+    ];
+    const diagMarkup = renderToStaticMarkup(createElement(BreakDiagnosis, {
+      clip: isoClip,
+      breakingProfile: opponent,
+      targetBans: previewBansWithoutTag,
+      activeBreakShort: 'Side Overextend',
+      hasBreakEvidence: true,
+      onJumpToEvent: () => undefined,
+      onOpenFearlessPlan: () => undefined,
+    }));
+    expect(diagMarkup).not.toContain('Side Overextend enabler co-occurrence');
+    expect(diagMarkup).toContain('not this clip');
   });
 });

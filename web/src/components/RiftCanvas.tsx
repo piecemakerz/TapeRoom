@@ -84,7 +84,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     [clip.frames, currentTime, showTrails],
   );
 
-  const { events, setupTime } = useMemo(() => moments ?? replayMoments(clip), [moments, clip]);
+  const { events, setupTime, catchTime } = useMemo(() => moments ?? replayMoments(clip), [moments, clip]);
   const activeEvents = events.filter((ev) => currentTime >= ev.t && currentTime <= ev.t + 5);
   const elder = activeEvents.some((ev) => ev.kind === 'ELDER_DRAGON');
 
@@ -129,11 +129,13 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           const isoPt = projectRift(clip.geoMeta.isolatedAt[0], clip.geoMeta.isolatedAt[1]);
           const isoRadiusPx = (3600 / 15000) * MAP_SIZE;
           const labelY = isoPt.sy < MAP_SIZE / 2 ? isoPt.sy + isoRadiusPx - 8 : isoPt.sy - isoRadiusPx + 16;
-          return { isoPt, isoRadiusPx, labelY };
+          const isFocused = catchTime == null || (currentTime >= catchTime - 12 && currentTime <= catchTime + 10);
+          const labelText = catchTime != null ? `3.6k ISOLATED CATCH · ${formatClock(catchTime)}` : '3.6k ISOLATED CATCH';
+          return { isoPt, isoRadiusPx, labelY, isFocused, labelText };
         })()
       : null;
   if (isolatedCatchLayout) {
-    occupied.push({ x: isolatedCatchLayout.isoPt.sx, y: isolatedCatchLayout.labelY - 5, w: 96, h: 12 });
+    occupied.push({ x: isolatedCatchLayout.isoPt.sx, y: isolatedCatchLayout.labelY - 5, w: 112, h: 12 });
   }
   const distanceLabel = activePlayerPt && {
     x: (activePlayerPt.sx + rotationPitPt.sx) / 2,
@@ -278,7 +280,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
 
           {isolatedCatchLayout && (
             <g
-              className="isolated-catch-zone"
+              className={`isolated-catch-zone ${isolatedCatchLayout.isFocused ? 'active' : 'preview'}`}
               clipPath={`url(#${idPrefix}-board)`}
               pointerEvents="none"
               aria-hidden="true"
@@ -294,12 +296,12 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
                 className="isolated-catch-crosshair"
               />
               <text
-                x={Math.max(96, Math.min(MAP_SIZE - 96, isolatedCatchLayout.isoPt.sx))}
+                x={Math.max(114, Math.min(MAP_SIZE - 114, isolatedCatchLayout.isoPt.sx))}
                 y={Math.max(18, Math.min(MAP_SIZE - 18, isolatedCatchLayout.labelY))}
                 textAnchor="middle"
                 className="isolated-catch-label"
               >
-                3.6k ISOLATED CATCH
+                {isolatedCatchLayout.labelText}
               </text>
             </g>
           )}

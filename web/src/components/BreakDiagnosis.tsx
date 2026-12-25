@@ -50,7 +50,9 @@ export const BreakDiagnosis: React.FC<BreakDiagnosisProps> = ({
   onJumpToEvent,
   onOpenFearlessPlan,
 }) => {
-  const banBasis = formatBanBasis(activeBreakShort, hasBreakEvidence);
+  const previewBans = targetBans.slice(0, 3);
+  const previewHasBreakEvidence = Boolean(hasBreakEvidence && previewBans.some((ban) => Boolean(ban.breakTag)));
+  const banBasis = formatBanBasis(activeBreakShort, previewHasBreakEvidence);
   const keyEvents = dedupeObjectiveEvents(clip.events)
     .filter((event) => event.kind !== 'KILL' || event.t >= clip.inflectionSec - 5)
     .sort((a, b) => a.t - b.t);
