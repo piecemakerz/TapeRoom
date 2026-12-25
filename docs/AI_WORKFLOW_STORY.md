@@ -162,6 +162,6 @@ Tool attribution is per episode: Episode 1 (`ab0f8cc`) was executed using **Juni
 
 ### Remaining Pre-Submission Checklist
 
-- **X04-4 Live Incognito Check:** Prior commit `b31c47f` passed (2026-12-21); re-run after pushing `D12–D16` to confirm the live GitHub Pages deployment serves all new P0+P1 features cleanly.
+- **X04-4 Live Incognito Check — COMPLETED (2026-12-25, commit `bdef3ce`):** Verified `https://piecemakerz.github.io/TapeRoom/` (Actions run `51690345665`, `success`) in fresh non-logged-in Chromium contexts (`1440×900` & `390×844`): HTTP `200`, `./demo-pack.json` HTTP `200` (`227 KB`), `0` console/page/network errors, `0px` horizontal overflow, `Team Liquid` `Ambessa (Morgan)` live `2.7k` Dragon distance & Dragon enabler bans, `Disguised` live **2D Season Break Map** (`n=53`) + `Leave Open · Exploit`, `FlyQuest` per-game `✕ G2 Ambessa / Jayce` locks + `TOP 2 PINCH` + `Sion/Rumble` Exploit, `Shopify Rebellion` `3.6k ISOLATED CATCH` (`7.3k u to ally`), and shareable URL deep-link reload (`?team=340&clip=2953533-g2-tp1&view=planner&g=2`).
 - **Optional Final English-UI PyCharm + Air/Junie Session (Remaining 7% Quota):** Run one focused English-UI PyCharm 2026.3 + Air/Junie session exercising `.junie/guidelines.md` (with NVIDIA overlay OFF) to refresh Slide 4's lower Air panel with 100% English UI.
 - **X04-3 Demo Video & Silent 30s Screening (Remaining):** Record `< 3:00` walkthrough following `docs/DEMO_VIDEO_SCRIPT.md` with English captions and verify mute-first-30s clarity.

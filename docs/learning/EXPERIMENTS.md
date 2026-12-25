@@ -87,7 +87,14 @@
   - 초기 검수: 기존 `devpost-cover-3x2.png`(`1500×1000`) 및 `film-room-1440x900.png` 축소 검증 PASS.
   - **D11 재검수 (2026-12-21 KST · PASS):** D09/D10 반영 후 재생성한 `devpost-cover-3x2.png`(`1500×1000`)와 `youtube-thumb-16x9.png`(`1920×1080`) 축소 검수 PASS.
   - **D16 재검수 (2026-12-25 KST · PASS):** P0+P1(`D12–D15`) 반영 후 재생성한 7종 자산 전체 육안 검수 + `300×200px` Squint Test PASS — `LINKED BANS`가 `Ryze 2× / Lee Sin 1× / Seraphine 1× Dragon enabler`로 교정되었고, Slide 2 `LYON` 바론 `4.2k SETUP ZONE`의 `Lulu` 라벨 겹침 제거 및 Slide 3 좌·우 `FlyQuest G2` 1:1 일치 확인.
-- **X04-4 비로그인 시크릿 창 3-클릭 라이브 배포 검증 (2026-12-21 KST `b31c47f` PASS · `D12–D16` 푸시 후 재검증 예정):**
-  - 기존 배포 커밋 `b31c47f`(Actions run `50807527315`)에서 비로그인 Chromium(`1440×900`, `390×844`) HTTP `200`, 오류 `0건`, 가로 넘침 `0px` 및 3-클릭 여정 통과 확인. *(참고: `D09` 이후 기본 클립이 `Team Liquid Alienware`로 바뀌고 `LYON`도 2D 클립 보유 팀으로 승격되었으므로, `D12–D16` 푸시·배포 완료 직후 최신 라이브 URL에서 12팀 2D 맵·`Leave Open · Exploit`·세트별 잠금 기준으로 재검증하여 갱신한다.)*
+- **X04-4 비로그인 시크릿 창 라이브 배포 검증 (2026-12-25 KST `bdef3ce` · PASS):**
+  - 실제 공개 GitHub Pages URL(`https://piecemakerz.github.io/TapeRoom/`, 배포 커밋 `bdef3ce`, Actions run `51690345665` `success`)을 비로그인 격리 Chromium 컨텍스트(`1440×900` 및 `390×844`)에서 직접 검증:
+  - 페이지 HTTP `200`, `./demo-pack.json` HTTP `200` (`227 KB`, `pitBreakSample=2,180`, `outnumberedGivenUnequalPct=59.3%`, `rollingEvaluatedBreaks=819`), 콘솔·페이지·네트워크 오류 `0건`, 데스크톱/모바일 가로 넘침 `0px`.
+  - 실제 라이브 5단계 여정 통과:
+    1. 기본 `Team Liquid Alienware`: 좌측 라인업 `Ambessa (Morgan)` 클릭 → `To DRAGON 2.7k units` 및 교정된 Dragon enabler 밴(`01 Ryze 2×`, `02 Lee Sin 1×`, `03 Seraphine 1×`) 확인.
+    2. 프로필 전용 팀 `Disguised`: **`SEASON 2D BREAK MAP · n=53 (B 57.9% / R 37.9%)`** + **`LEAVE OPEN · EXPLOIT` (`Bard 37.5% · 7× Baron breaks`, `Kai'Sa 28.6% · 5× Baron breaks`)** 자동 전환 확인.
+    3. `▶ FlyQuest` 1-클릭 점프 → `Open Fearless Draft` → `G2` → `Ambessa`·`Jayce` 잠금: **`✕ G2 Ambessa · ✕ G2 Jayce`** (`2 locked · 2 manual`), **`TOP 2 PINCH`**, **`LEAVE OPEN · EXPLOIT` (`Sion 22.2%`, `Rumble 25%`)**, `B 57.9% / R 38.5% (+19.4pp Blue)` 확인.
+    4. `Shopify Rebellion`: **`3.6k ISOLATED CATCH`** 링 + **`ISOLATED CATCH · TOP SIDE · 7.3k u to ally`** 타일 확인.
+    5. 공유 딥링크(`?team=340&clip=2953533-g2-tp1&view=planner&g=2`) 새 탭 재접속: `Counter FlyQuest` + `G2` 활성 상태 직행 확인. *(이전 `b31c47f` 2026-12-21 검증도 PASS.)*
 - **남은 항목 (X04-3):**
   - **X04-3 무음(Mute) 30초 영상 테스트:** `< 3분` 데모 영상 녹화 후 소리 없이 앞 30초 전달력 점검.
