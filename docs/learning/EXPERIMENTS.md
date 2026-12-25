@@ -87,6 +87,7 @@
   - 초기 검수: 기존 `devpost-cover-3x2.png`(`1500×1000`) 및 `film-room-1440x900.png` 축소 검증 PASS.
   - **D11 재검수 (2026-12-21 KST · PASS):** D09/D10 반영 후 재생성한 `devpost-cover-3x2.png`(`1500×1000`)와 `youtube-thumb-16x9.png`(`1920×1080`) 축소 검수 PASS.
   - **D16 재검수 (2026-12-25 KST · PASS):** P0+P1(`D12–D15`) 반영 후 재생성한 7종 자산 전체 육안 검수 + `300×200px` Squint Test PASS — `LINKED BANS`가 `Ryze 2× / Lee Sin 1× / Seraphine 1× Dragon enabler`로 교정되었고, Slide 2 `LYON` 바론 `4.2k SETUP ZONE`의 `Lulu` 라벨 겹침 제거 및 Slide 3 좌·우 `FlyQuest G2` 1:1 일치 확인.
+  - **D19 재검수 (2026-12-25 KST · PASS):** `D18`(12팀 `Season 2D Map ↔ Replay` 토글, 5클립 퀵 스위처, 역할 균형 시뮬레이션, 브리프 중복 제거) 및 **Episode 13**(`D19`, 영문 PyCharm 2026.3 + Air/Junie `−15s` 미합류/사망 자동 진단 & 호박색 `10.3k` 지연 회전선) 반영 후 7종 자산 전체 재생성 + `300×200px` Squint Test PASS. Slide 4 좌측 PyCharm Run Config(`Tests 54 passed (54) / built in 753ms`)와 Air Episode 13 디프(`6 files changed · GPT-6.3 Astra Medium · Brave · JetBrains AI`) 100% 영문 UI 및 `54/54` 수치 일치 육안 확인.
 - **X04-4 비로그인 시크릿 창 라이브 배포 검증 (2026-12-25 KST `605cd79` · PASS):**
   - 실제 공개 GitHub Pages URL(`https://piecemakerz.github.io/TapeRoom/`, 배포 커밋 `605cd79`, Actions run `51693450755` `success`)을 비로그인 격리 Chromium 컨텍스트(`1440×900`, `1366×768`, `390×844`)에서 직접 검증:
   - 페이지 HTTP `200`, `./demo-pack.json` HTTP `200` (`227 KB`), 콘솔·페이지·네트워크 오류 `0건`, 3개 뷰포트(`1440`/`1366`/`390`) 가로 넘침 `0px`.
