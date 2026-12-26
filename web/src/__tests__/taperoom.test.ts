@@ -3,10 +3,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BreakDiagnosis } from '../components/BreakDiagnosis';
 import { CoachBriefActions } from '../components/CoachBriefActions';
+import { ChampionMedallion, RadialGauge, RoleIcon, TeamHexCrest, championInitials } from '../components/EsportsIcons';
 import { FearlessPlanner } from '../components/FearlessPlanner';
 import { GoldScrubber } from '../components/GoldScrubber';
+import { QuickGuideModal } from '../components/QuickGuideModal';
 import { RiftCanvas } from '../components/RiftCanvas';
 import { TeamBreakMap } from '../components/TeamBreakMap';
+import { TitleScreen } from '../components/TitleScreen';
 import {
   BARON_COORDS,
   MAP_SIZE,
@@ -30,12 +33,14 @@ import {
 import { buildUrlSearch, parseUrlState } from '../lib/urlState';
 import {
   analyzePitSetupGaps,
+  buildPlainEnglishVerdict,
   buildPlayerTelemetry,
   distanceToPit,
   formatPitSetupGaps,
   getLiveTelemetrySummary,
   getRecentPlayerTrail,
   nearestObjectivePit,
+  shortTeamTag,
 } from '../lib/riftTelemetry';
 import {
   dedupeObjectiveEvents,
@@ -1506,5 +1511,175 @@ describe('editorial studio rendering', () => {
       onSeriesGameChange: () => undefined,
     }));
     expect(planner2026).toContain('Latest 2026 starters');
+  });
+
+  it('delivers D20 intuitive UX: team tags, plain-English verdicts, letter tokens, unified scrubber, and G2 burn guidance', () => {
+    expect(shortTeamTag('Team Liquid Alienware')).toBe('TL');
+    expect(shortTeamTag('Cloud9 Kia')).toBe('C9');
+    expect(shortTeamTag('FlyQuest')).toBe('FLY');
+    expect(shortTeamTag('Shopify Rebellion')).toBe('SR');
+    expect(shortTeamTag('LYON')).toBe('LYON');
+
+    const deadJglClip: TurningPointClip = {
+      ...clip,
+      blueTeam: { id: 'c9-id', name: 'Cloud9 Kia', won: true },
+      redTeam: { id: 'lyon-id', name: 'LYON', won: false },
+      gainingTeamId: 'c9-id',
+      gainingTeamName: 'Cloud9 Kia',
+      breakingTeamId: 'lyon-id',
+      breakingTeamName: 'LYON',
+      geoMeta: { focusPit: 'BARON', blueSetupCount: 4, redSetupCount: 2 },
+      roster: [
+        { id: 'r-jgl', name: 'Oddie', champion: 'Wukong', role: 'JGL', side: 'red' },
+        { id: 'r-mid', name: 'Saint', champion: 'Lissandra', role: 'MID', side: 'red' },
+      ],
+      frames: [{
+        ...clip.frames[0],
+        t: 1810,
+        bg: 35000,
+        rg: 32000,
+        p: [
+          ['r-jgl', 'r', BARON_COORDS.x, BARON_COORDS.y, 0, 1, 2],
+          ['r-mid', 'r', BARON_COORDS.x, BARON_COORDS.y - 8400, 1, 2, 0],
+        ],
+      }],
+    };
+    const gaps = analyzePitSetupGaps(deadJglClip);
+    const verdict = buildPlainEnglishVerdict(deadJglClip, gaps);
+    expect(verdict).toContain('Cloud9 took Baron 4v2');
+    expect(verdict).toContain('Wukong was dead (no Smite)');
+
+    const stageHtml = renderToStaticMarkup(createElement(RiftCanvas, {
+      clip: deadJglClip,
+      currentTime: 1810,
+      showTrails: false,
+      showNames: false,
+      showZones: true,
+      seasonBreakCount: 22,
+      onShowSeasonMap: () => undefined,
+      onToggleTrails: () => undefined,
+      onToggleNames: () => undefined,
+      onToggleZones: () => undefined,
+    }));
+    expect(stageHtml).toContain('>J</text>');
+    expect(stageHtml).toContain('>M</text>');
+    expect(stageHtml).toContain('NO SMITE');
+    expect(stageHtml).toContain('~22s LATE');
+    expect(stageHtml).toContain('stage-mode-switch');
+
+    const scrubberHtml = renderToStaticMarkup(createElement(GoldScrubber, {
+      clip: {
+        ...deadJglClip,
+        frames: [
+          { ...deadJglClip.frames[0], t: 1800, bg: 30000, rg: 31000 },
+          { ...deadJglClip.frames[0], t: 1820, bg: 33000, rg: 31000 },
+        ],
+      },
+      currentTime: 1810,
+      isPlaying: false,
+      speed: 1,
+      onSeek: () => undefined,
+      onTogglePlay: () => undefined,
+      onCycleSpeed: () => undefined,
+      onStep: () => undefined,
+    }));
+    expect(scrubberHtml).not.toContain('<input type="range"');
+    expect(scrubberHtml).toContain('▲ C9 Ahead');
+    expect(scrubberHtml).toContain('▼ LYON Ahead');
+    expect(scrubberHtml).toContain('Flip → C9');
+
+    const diagHtml = renderToStaticMarkup(createElement(BreakDiagnosis, {
+      clip: deadJglClip,
+      breakingProfile: opponent,
+      targetBans: plan.targetBans,
+      onJumpToEvent: () => undefined,
+      onOpenFearlessPlan: () => undefined,
+    }));
+    expect(diagHtml).toContain('class="verdict-headline"');
+    expect(diagHtml).toContain('Wukong was dead (no Smite)');
+    expect(diagHtml).toContain('class="info-popover"');
+    expect(diagHtml).toContain('Historical shares, not a prediction.');
+
+    const oppWithPools = { ...opponent, rosterPools: c9Profile.rosterPools };
+    const plannerG2Html = renderToStaticMarkup(createElement(FearlessPlanner, {
+      ...simulationOff,
+      teams: [oppWithPools, c9Profile],
+      clips: [deadJglClip],
+      selectedTeamId: oppWithPools.teamId,
+      plan,
+      seriesGame: 2,
+      lockedChampions: [],
+      onWatchClip: () => undefined,
+      onLockedChampionsChange: () => undefined,
+      onSeriesGameChange: () => undefined,
+    }));
+    expect(plannerG2Html).toContain('Used in this series');
+    expect(plannerG2Html).toContain('Preview G1 burns');
+    expect(plannerG2Html).toContain('Priority Target Bans (G2)');
+    expect(plannerG2Html).toContain('+G2');
+    expect(plannerG2Html).toContain('pinch-cell');
+
+    expect(championInitials('Lee Sin')).toBe('LS');
+    expect(championInitials('Jarvan IV')).toBe('JI');
+    expect(championInitials('Seraphine')).toBe('SE');
+    expect(renderToStaticMarkup(createElement(TeamHexCrest, { tag: 'TL' }))).toContain('>TL</text>');
+    expect(renderToStaticMarkup(createElement(RoleIcon, { role: 'JGL' }))).toContain('role-emblem');
+    expect(renderToStaticMarkup(createElement(ChampionMedallion, { champion: 'Ryze', role: 'MID' }))).toContain('>RY</span>');
+    expect(renderToStaticMarkup(createElement(RadialGauge, {
+      pct: 61.8, stroke: '#38bdf8', label: 'Win Rate', valueText: '61.8%', subText: '34W–21L',
+    }))).toContain('61.8%');
+    expect(parseUrlState('?team=47351&view=season').view).toBe('season');
+
+    const titleHtml = renderToStaticMarkup(createElement(TitleScreen, {
+      pack: {
+        mode: 'hosted-demo-excerpt',
+        generatedAt: '2026-12-26T00:00:00Z',
+        licenseNotice: 'Match data provided by GRID. Not endorsed by Riot Games.',
+        mapBounds: { minX: 0, maxX: 15000, minY: -300, maxY: 14700 },
+        summary: {
+          seriesParsed: 745,
+          validGames: 1682,
+          totalTurningPoints: 3363,
+          leadFlipTurningPoints: 812,
+          teamsProfiled: 44,
+          pipelineSeconds: 32,
+          roleVerification: {
+            totalPlayerSlots: 16820,
+            firstScuttleByJunglerPct: 99.0,
+            firstScuttleSampleCount: 1682,
+            supportLowestCsPct: 98.5,
+            rawMatchesCanonicalRolePct: 99.1,
+          },
+          backtest: {
+            splitDescription: 'LCS Split 3 Playoffs holdout',
+            playoffSeriesCount: 10,
+            evaluatedPlayoffBreaks: 50,
+            teamTop1MatchPct: 48,
+            teamTop2MatchPct: 78,
+            globalTop2BaselinePct: 68,
+          },
+        },
+        teams: [opponent, c9Profile],
+        clips: [clip],
+      },
+      featuredClip: clip,
+      teamsWithClips: [opponent],
+      licenseNotice: 'Match data provided by GRID. Not endorsed by Riot Games.',
+      onEnterWorkspace: () => undefined,
+      onJumpTeam: () => undefined,
+    }));
+    expect(titleHtml).toContain('Enter Film Room');
+    expect(titleHtml).toContain('60s 2D Replay');
+    expect(titleHtml).toContain('Fearless Draft');
+    expect(titleHtml).toContain('Season Break Map');
+    expect(titleHtml).toContain('Match data provided by GRID. Not endorsed by Riot Games.');
+
+    const guideHtml = renderToStaticMarkup(createElement(QuickGuideModal, {
+      open: true,
+      onClose: () => undefined,
+      onSelectView: () => undefined,
+    }));
+    expect(guideHtml).toContain('How to use TapeRoom in 3 steps');
+    expect(guideHtml).toContain('Play / Pause');
   });
 });

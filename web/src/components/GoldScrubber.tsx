@@ -2,6 +2,7 @@ import React, { useId, useMemo, useRef } from 'react';
 import { formatClock, formatGoldShort, interpolateFrame } from '../data/interpolation';
 import { getObjectiveSeekTime, getTimelineSeekTime } from '../lib/filmRoom';
 import { activeLeadChange, findGoldZeroCrossings, replayMoments, timelineXAt } from '../lib/replayVisuals';
+import { shortTeamTag } from '../lib/riftTelemetry';
 import type { TurningPointClip } from '../types';
 
 interface GoldScrubberProps {
@@ -14,6 +15,7 @@ interface GoldScrubberProps {
   onTogglePlay: () => void;
   onCycleSpeed: () => void;
   onStep: (deltaSec: number) => void;
+  layerControls?: React.ReactNode;
 }
 
 export const GoldScrubber: React.FC<GoldScrubberProps> = ({
@@ -26,6 +28,7 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
   onTogglePlay,
   onCycleSpeed,
   onStep,
+  layerControls,
 }) => {
   const clipPrefix = useId().replace(/:/g, '');
   const width = 1000;
@@ -66,6 +69,8 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
   const currentSide = currentDiff > 0 ? 'blue' : currentDiff < 0 ? 'red' : 'even';
   const currentLead = currentDiff > 0 ? 'BLUE' : currentDiff < 0 ? 'RED' : 'EVEN';
   const currentAmount = formatGoldShort(Math.abs(currentDiff));
+  const blueTag = shortTeamTag(clip.blueTeam?.name ?? 'Blue');
+  const redTag = shortTeamTag(clip.redTeam?.name ?? 'Red');
 
   const seekFromPointer = (event: { currentTarget: SVGSVGElement; clientX: number }) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -77,42 +82,45 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
   return (
     <div className="scrubber-panel">
       <div className="scrubber-controls">
-        <div className="transport-group">
-          <button type="button" className="btn-primary" onClick={onTogglePlay}>
-            {isPlaying ? 'Pause' : 'Play 60s Break'}
-          </button>
-          <button type="button" className="btn-ghost mono" onClick={() => onStep(-5)}>
-            -5s
-          </button>
-          <button type="button" className="btn-ghost mono" onClick={() => onStep(5)}>
-            +5s
-          </button>
-          <button type="button" className="btn-ghost mono" onClick={onCycleSpeed}>
-            {speed}x
-          </button>
-          <button type="button" className="btn-ghost mono" onClick={() => onSeek(clip.startSec)} aria-label="Restart tape">↺</button>
+        <div className="transport-row">
+          <div className="transport-group">
+            <button type="button" className="btn-primary btn-play" onClick={onTogglePlay}>
+              {isPlaying ? 'Pause' : 'Play 60s Break'}
+            </button>
+            <div className="transport-seg" role="group" aria-label="Playback step and speed">
+              <button type="button" className="btn-seg mono" onClick={() => onStep(-5)} title="Back 5 seconds">
+                -5s
+              </button>
+              <button type="button" className="btn-seg mono" onClick={() => onStep(5)} title="Forward 5 seconds">
+                +5s
+              </button>
+              <button type="button" className="btn-seg mono" onClick={onCycleSpeed} title="Playback speed">
+                {speed}x
+              </button>
+              <button type="button" className="btn-seg mono" onClick={() => onSeek(clip.startSec)} aria-label="Restart tape" title="Restart clip">↺</button>
+            </div>
+          </div>
+          {layerControls}
         </div>
 
-        <div className="gold-current-readout mono" aria-label={`Current ${currentLead.toLowerCase()} gold lead ${currentAmount}`}>
-          <span className="sr-only">{currentLead} {currentAmount}</span>
-          <span className={`flip-count-pill ${changes.length > 0 ? 'has-flips' : ''}`}>
-            {changes.length} {changes.length === 1 ? 'lead flip' : 'lead flips'}
-          </span>
+        <nav className="film-beats" aria-label="Seek to replay evidence">
+          {beats.map(({ label, time }) => (
+            <button key={`${label}-${time}`} type="button" onClick={() => onSeek(time)}
+              aria-label={`${label} ${formatClock(time)}`}
+              title={label === 'Break' ? 'Jump to inflection start' : `${label} · ${formatClock(time)}`}
+              aria-current={Math.abs(currentTime - time) < 0.01 || (label.startsWith('Flip') && liveChange?.time === time) ? 'time' : undefined}>
+              {label.startsWith('Flip ') ? <><span className="beat-prefix">Flip </span>{label.slice(5)}</>
+                : label === 'Setup −15s' ? <><span className="beat-prefix">Setup </span>−15s</> : label}
+              {' '}<span className="mono">{formatClock(time)}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="gold-current-readout sr-only" aria-label={`Current ${currentLead.toLowerCase()} gold lead ${currentAmount}`}>
+          <span>{currentLead} {currentAmount}</span>
+          <span>{changes.length} {changes.length === 1 ? 'flip' : 'flips'}</span>
         </div>
       </div>
-
-      <nav className="film-beats" aria-label="Seek to replay evidence">
-        {beats.map(({ label, time }) => (
-          <button key={`${label}-${time}`} type="button" onClick={() => onSeek(time)}
-            aria-label={`${label} ${formatClock(time)}`}
-            title={label === 'Break' ? 'Jump to inflection start' : `${label} · ${formatClock(time)}`}
-            aria-current={Math.abs(currentTime - time) < 0.01 || (label.startsWith('Flip') && liveChange?.time === time) ? 'time' : undefined}>
-            {label.startsWith('Flip ') ? <><span className="beat-prefix">Flip </span>{label.slice(5)}</>
-              : label === 'Setup −15s' ? <><span className="beat-prefix">Setup </span>−15s</> : label}
-            {' '}<span className="mono">{formatClock(time)}</span>
-          </button>
-        ))}
-      </nav>
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
@@ -290,20 +298,13 @@ export const GoldScrubber: React.FC<GoldScrubberProps> = ({
 
       <div className="gold-time-axis mono" aria-hidden="true">
         <span>{formatClock(clip.startSec)}</span>
-        <span><span className="legend-blue">▲ Blue</span> · <span className="legend-red">▼ Red</span> · <span className="axis-inflection">┆ Break</span></span>
+        <span>
+          <span className="legend-blue">▲ {blueTag} Ahead</span>
+          <span className="axis-sep"> · </span>
+          <span className="legend-red">▼ {redTag} Ahead</span>
+        </span>
         <span>{formatClock(clip.endSec)}</span>
       </div>
-
-      <input
-        type="range"
-        className="timeline-slider"
-        min={clip.startSec}
-        max={clip.endSec}
-        step={0.5}
-        value={currentTime}
-        onChange={(e) => onSeek(Number(e.target.value))}
-        aria-label="Scrub replay time"
-      />
     </div>
   );
 };

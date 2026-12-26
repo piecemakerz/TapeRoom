@@ -1,5 +1,6 @@
 import { summarizePitSetup } from './breakLift';
 import { dedupeObjectiveEvents } from './filmRoom';
+import { shortTeamTag } from './riftTelemetry';
 import type { ClipFrame, Side, TurningPointClip } from '../types';
 
 export interface LeadChange {
@@ -51,12 +52,14 @@ export function replayMoments(clip: TurningPointClip) {
       if (firstTower) nonPitBeats.push({ time: firstTower.t, label: 'Tower' });
     }
   }
+  const blueTag = shortTeamTag(clip.blueTeam?.name ?? 'Blue');
+  const redTag = shortTeamTag(clip.redTeam?.name ?? 'Red');
   const beats = [
     ...(setupTime != null ? [{ time: setupTime, label: 'Setup −15s' }] : []),
     { time: clip.inflectionSec, label: 'Break' },
     ...objectiveBeats,
     ...nonPitBeats,
-    ...changes.map(({ time, side }) => ({ time, label: side === 'blue' ? 'Flip → Blue' : 'Flip → Red' })),
+    ...changes.map(({ time, side }) => ({ time, label: `Flip → ${side === 'blue' ? blueTag : redTag}` })),
     { time: clip.endSec, label: 'End' },
   ].filter(({ time }) => inRange(time)).sort((a, b) => a.time - b.time);
   return {

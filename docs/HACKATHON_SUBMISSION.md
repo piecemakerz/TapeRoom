@@ -65,7 +65,7 @@ TapeRoom turns raw GRID LoL series files into a tight, zero-input 2-step coachin
 
 - **Zero-dependency Python 3.14 streaming** across 745 official GRID series (`1,682` valid games, `3,363` breaks) in **31.9 seconds** with zero third-party Python packages.
 - **Full 12-team 2D Rift coverage under strict §4(b) compliance:** 5 cross-checked 2026 LCS Playoff live 2D cuts (`TL`, `LYON`, `FLY`, `SR`, `C9` matching `gol.gg`, `Liquipedia`, `escorenews`, `lolesports`) plus aggregated 6-zone 2D Season Break Maps for all 7 profile-only LCS teams.
-- **Large-sample empirical rigor & multi-viewport craft:** Verified `59.3%` unequal `-15s` pit-setup break asymmetry (`n = 1,465`), honest `n = 819` rolling 2026 validation, **`11/11` Python tests**, **`54/54` Vitest tests**, and **`5/5` Playwright Chromium E2E tests** passing across all 7 viewports (`1920×1080` down to `360×800`) with `0` horizontal overflow and `0` console/network errors.
+- **Large-sample empirical rigor & multi-viewport craft:** Verified `59.3%` unequal `-15s` pit-setup break asymmetry (`n = 1,465`), honest `n = 819` rolling 2026 validation, **`11/11` Python tests**, **`55/55` Vitest tests**, and **`6/6` Playwright Chromium E2E tests** passing across the 1-screen Launch Lobby, opt-in Quick Guide, and all 7 viewports (`1920×1080` down to `360×800`) with `0` horizontal overflow and `0` console/network errors.
 
 ---
 

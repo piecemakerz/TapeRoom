@@ -3,9 +3,11 @@ import { BreakDiagnosis } from './components/BreakDiagnosis';
 import { CoachBriefActions } from './components/CoachBriefActions';
 import { FearlessPlanner } from './components/FearlessPlanner';
 import { GoldScrubber } from './components/GoldScrubber';
+import { QuickGuideModal } from './components/QuickGuideModal';
 import { RiftCanvas } from './components/RiftCanvas';
 import { TeamBreakMap } from './components/TeamBreakMap';
-import { computeFearlessPlan, formatClock, formatGoldShort } from './data/interpolation';
+import { TitleScreen } from './components/TitleScreen';
+import { computeFearlessPlan, formatGoldShort } from './data/interpolation';
 import { loadTapeRoomPack } from './data/loader';
 import { createCoachBrief } from './lib/coachBrief';
 import {
@@ -17,7 +19,9 @@ import {
 } from './lib/draft';
 import type { LocksByGame } from './lib/draft';
 import { activeLeadChange, replayMoments } from './lib/replayVisuals';
+import { compactTeamName, shortTeamTag } from './lib/riftTelemetry';
 import { buildUrlSearch, parseUrlState } from './lib/urlState';
+import type { WorkspaceView } from './lib/urlState';
 import {
   filterTurningPointClips,
   getFocusedClips,
@@ -25,31 +29,38 @@ import {
   selectFocusClip,
   shouldResetChampionLocks,
 } from './lib/filmRoom';
-import type { TapeRoomPack } from './types';
+import type { TapeRoomPack, TurningPointClip } from './types';
 
-type ActiveView = 'brief' | 'planner';
-type StageMode = 'replay' | 'season-map';
 const notice = 'Match data provided by GRID. Not endorsed by Riot Games.';
-const allowAutoplay = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const initialClipTime = (clip: TurningPointClip) => replayMoments(clip).setupTime ?? clip.startSec;
 const BREAK_CHIP_SHORT: Record<string, string> = {
   BARON_SETUP_COLLAPSE: 'Baron',
   DRAGON_SOUL_THROW: 'Dragon',
-  SIDE_LANE_OVEREXTENSION: 'Catch',
-  TOWER_TEMPO_COLLAPSE: 'Tower',
-  MID_GAME_SKIRMISH_FLIP: 'Fight',
+  SIDE_LANE_OVEREXTENSION: 'Side Catch',
+  TOWER_TEMPO_COLLAPSE: 'Towers',
+  MID_GAME_SKIRMISH_FLIP: 'Teamfight',
 };
-const TEAM_CHIP_SHORT: Record<string, string> = {
-  'Team Liquid Alienware': 'TL',
-  'Shopify Rebellion': 'SR',
-  'Cloud9 Kia': 'C9',
-  FlyQuest: 'FLY',
-  LYON: 'LYON',
-};
+
+function hasDeepLinkParams(search: string): boolean {
+  const parsed = parseUrlState(search);
+  return Boolean(
+    parsed.teamId ||
+    parsed.clipId ||
+    parsed.view ||
+    parsed.seriesGame ||
+    parsed.seriesLength ||
+    parsed.locksByGame,
+  );
+}
 
 export const App: React.FC = () => {
   const [pack, setPack] = useState<TapeRoomPack | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<ActiveView>('brief');
+  const [showLobby, setShowLobby] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? !hasDeepLinkParams(window.location.search) : false,
+  );
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  const [view, setView] = useState<WorkspaceView>('brief');
 
   const [selectedClipId, setSelectedClipId] = useState<string>('');
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
@@ -63,8 +74,7 @@ export const App: React.FC = () => {
   const [simulateLocks, setSimulateLocks] = useState(false);
 
   const [currentTime, setCurrentTime] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState(allowAutoplay);
-  const [stageMode, setStageMode] = useState<StageMode>('replay');
+  const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
   const [showTrails, setShowTrails] = useState<boolean>(true);
   const [showNames, setShowNames] = useState<boolean>(true);
@@ -72,14 +82,11 @@ export const App: React.FC = () => {
 
   const rafRef = useRef<number | null>(null);
   const lastFrameTsRef = useRef<number | null>(null);
-  const bookRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLElement>(null);
 
-  const switchBook = (next: ActiveView) => {
+  const switchView = (next: WorkspaceView) => {
+    if (next !== 'brief') setIsPlaying(false);
     setView(next);
-    if (window.matchMedia('(max-width: 960px), (max-height: 700px)').matches) {
-      bookRef.current?.scrollIntoView({ block: 'start' });
-    }
   };
 
   useEffect(() => {
@@ -87,16 +94,13 @@ export const App: React.FC = () => {
     loadTapeRoomPack()
       .then((data) => {
         if (!alive) return;
-        // Prioritize opponent scouting cuts from 2026 Cloud9 matches with objective-pit setups
         const homeId = getHomeProfile(data.teams)?.teamId;
         const sortedClips = [...data.clips].sort((a, b) => {
           const aOpp = a.breakingTeamId !== homeId ? 1 : 0;
           const bOpp = b.breakingTeamId !== homeId ? 1 : 0;
           if (aOpp !== bOpp) return bOpp - aOpp;
-          const aC9 =
-            a.blueTeam.id === homeId || a.redTeam.id === homeId ? 1 : 0;
-          const bC9 =
-            b.blueTeam.id === homeId || b.redTeam.id === homeId ? 1 : 0;
+          const aC9 = a.blueTeam.id === homeId || a.redTeam.id === homeId ? 1 : 0;
+          const bC9 = b.blueTeam.id === homeId || b.redTeam.id === homeId ? 1 : 0;
           if (aC9 !== bC9) return bC9 - aC9;
           const a26 = a.event.includes('2026') ? 1 : 0;
           const b26 = b.event.includes('2026') ? 1 : 0;
@@ -127,7 +131,7 @@ export const App: React.FC = () => {
         setPlannerTeamId(initialTeamId);
         if (initialClip) {
           setSelectedClipId(initialClip.clipId);
-          setCurrentTime(initialClip.startSec);
+          setCurrentTime(initialClipTime(initialClip));
           if (urlState.view) setView(urlState.view);
         } else {
           setSelectedClipId('');
@@ -178,6 +182,14 @@ export const App: React.FC = () => {
     () => (pack?.teams ?? []).filter((team) => (clipCountByTeam.get(team.teamId) ?? 0) === 0),
     [pack, clipCountByTeam],
   );
+  const lcsTeamsWithClips = useMemo(
+    () => teamsWithClips.filter((t) => t.isLcs2026),
+    [teamsWithClips],
+  );
+  const otherProTeamsWithClips = useMemo(
+    () => teamsWithClips.filter((t) => !t.isLcs2026),
+    [teamsWithClips],
+  );
   const hasActiveFilters = teamFilter !== 'ALL' || leadFlipsOnly || breakTypeFilter !== 'ALL';
   const breakOptions = useMemo(() => {
     const labels = new Map(pack?.clips.map((clip) => [clip.breakType, clip.breakLabel]));
@@ -190,7 +202,9 @@ export const App: React.FC = () => {
 
   const moments = useMemo(() => activeClip ? replayMoments(activeClip) : undefined, [activeClip]);
   const change = moments && activeLeadChange(moments.changes, currentTime);
-  const liveFlip = change ? `Flip → ${change.side === 'blue' ? 'Blue' : 'Red'}` : undefined;
+  const liveFlip = change && activeClip
+    ? `Flip → ${change.side === 'blue' ? shortTeamTag(activeClip.blueTeam.name) : shortTeamTag(activeClip.redTeam.name)}`
+    : undefined;
 
   const activeGameLocks = useMemo(
     () => getActiveGameLocks(locksByGame, seriesGame),
@@ -246,13 +260,12 @@ export const App: React.FC = () => {
   }, [pack, plannerTeamId, activeClip, lockedChampions, activeGameLocks, seriesGame, seriesLength, simulateLocks, urlSearch]);
 
   useEffect(() => {
-    if (!pack || !plannerTeamId) return;
+    if (!pack || !plannerTeamId || showLobby) return;
     if (window.location.search !== urlSearch) {
       window.history.replaceState(null, '', `${window.location.pathname}${urlSearch}${window.location.hash}`);
     }
-  }, [pack, plannerTeamId, urlSearch]);
+  }, [pack, plannerTeamId, urlSearch, showLobby]);
 
-  // Smooth 60fps replay clock loop
   useEffect(() => {
     if (!isPlaying || !activeClip) {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
@@ -282,23 +295,26 @@ export const App: React.FC = () => {
   const handleSelectClip = (clipId: string) => {
     const clip = focusedClips.find((c) => c.clipId === clipId);
     if (!clip) return;
-    setStageMode('replay');
+    setView('brief');
     if (clip === activeClip) return;
     setSelectedClipId(clip.clipId);
-    setCurrentTime(clip.startSec);
-    setIsPlaying(allowAutoplay());
+    setCurrentTime(initialClipTime(clip));
+    setIsPlaying(false);
   };
 
   useEffect(() => {
     if (!activeClip || activeClip.clipId === selectedClipId) return;
     setSelectedClipId(activeClip.clipId);
-    setCurrentTime(activeClip.startSec);
+    setCurrentTime(initialClipTime(activeClip));
   }, [activeClip, selectedClipId]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         !activeClip ||
+        showLobby ||
+        guideOpen ||
+        view !== 'brief' ||
         event.defaultPrevented ||
         event.isComposing ||
         event.ctrlKey ||
@@ -341,7 +357,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeClip, focusedClips]);
+  }, [activeClip, focusedClips, view, showLobby, guideOpen]);
 
   const handleCycleSpeed = () => {
     setSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 4 : 1));
@@ -361,7 +377,7 @@ export const App: React.FC = () => {
   if (!pack) {
     return (
       <div className="loading-box">
-        <div className="mono">Booting TapeRoom 2D Tactical Film Room…</div>
+        <div className="mono">Loading TapeRoom…</div>
       </div>
     );
   }
@@ -378,9 +394,8 @@ export const App: React.FC = () => {
     }
     setPlannerTeamId(teamId);
     setSelectedClipId(nextClip?.clipId ?? '');
-    setCurrentTime(nextClip?.startSec ?? 0);
-    setStageMode('replay');
-    setIsPlaying(Boolean(nextClip) && allowAutoplay());
+    setCurrentTime(nextClip ? initialClipTime(nextClip) : 0);
+    setIsPlaying(false);
     setView(nextClip || hasUnfilteredClip ? 'brief' : 'planner');
   };
 
@@ -400,68 +415,175 @@ export const App: React.FC = () => {
     }
     setPlannerTeamId(teamId);
     setSelectedClipId(nextClip?.clipId ?? '');
-    setCurrentTime(nextClip?.startSec ?? 0);
-    setStageMode('replay');
-    setIsPlaying(Boolean(nextClip) && allowAutoplay());
+    setCurrentTime(nextClip ? initialClipTime(nextClip) : 0);
+    setIsPlaying(false);
     setView('brief');
+    setShowLobby(false);
   };
 
-  const showQuickPlayoffSwitcher = !hasActiveFilters && focusedClips.length === 1 && teamsWithClips.length > 1;
-  const otherLiveTeams = showQuickPlayoffSwitcher
-    ? teamsWithClips.filter((t) => t.teamId !== plannerTeamId)
-    : [];
+  const handleEnterWorkspace = (nextView: WorkspaceView = 'brief') => {
+    setView(nextView);
+    setShowLobby(false);
+  };
+
+  const handleReturnToLobby = () => {
+    setIsPlaying(false);
+    setGuideOpen(false);
+    setFiltersOpen(false);
+    setShowLobby(true);
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
+    }
+  };
+
+  if (showLobby) {
+    return (
+      <TitleScreen
+        pack={pack}
+        featuredClip={pack.clips[0] ?? null}
+        teamsWithClips={teamsWithClips}
+        licenseNotice={notice}
+        onEnterWorkspace={handleEnterWorkspace}
+        onJumpTeam={handleQuickJumpTeam}
+      />
+    );
+  }
+
+  const showCuratedShelf = !hasActiveFilters && focusedClips.length === 1 && teamsWithClips.length > 1;
+  const effectiveBurnCount = coachBriefData?.plan.lockedCount ?? lockedChampions.length;
 
   return (
     <div className="app-shell">
+      {/* 1. Single Minimal Top Bar (Zero Hero Banner Clutter!) */}
       <header className="top-bar" aria-label="TapeRoom command header">
-        <div className="brand-block">
-          <img src="./favicon.svg" alt="TapeRoom mark" className="brand-mark" />
-          <div className="brand-name">TapeRoom</div>
+        <div className="header-inner">
+          <div className="header-left">
+            <button
+              type="button"
+              className="brand-block brand-home-btn"
+              title="Return to TapeRoom overview"
+              onClick={handleReturnToLobby}
+            >
+              <img src="./favicon.svg" alt="TapeRoom mark" className="brand-mark" />
+              <span className="brand-name">TapeRoom</span>
+            </button>
+
+            <label className="header-opponent">
+              <span className="scouting-prefix">Scouting</span>
+              <select
+                className="team-select"
+                value={plannerTeamId}
+                onChange={(event) => handleSelectOpponent(event.target.value)}
+                aria-label="Team to scout"
+              >
+                {otherProTeamsWithClips.length > 0 ? (
+                  <>
+                    {lcsTeamsWithClips.length > 0 && (
+                      <optgroup label={`LCS 2026 With 2D Clips (${lcsTeamsWithClips.length})`}>
+                        {lcsTeamsWithClips.map((team) => (
+                          <option key={team.teamId} value={team.teamId}>{team.name}</option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {profileOnlyTeams.length > 0 && (
+                      <optgroup label={`Season Map & Draft Only (${profileOnlyTeams.length})`}>
+                        {profileOnlyTeams.map((team) => (
+                          <option key={team.teamId} value={team.teamId}>{team.name}</option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label={`Other Pro Leagues (${otherProTeamsWithClips.length})`}>
+                      {otherProTeamsWithClips.map((team) => (
+                        <option key={team.teamId} value={team.teamId}>{team.name}</option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : teamsWithClips.length > 0 && profileOnlyTeams.length > 0 ? (
+                  <>
+                    <optgroup label={`With 2D Replays (${teamsWithClips.length} teams)`}>
+                      {teamsWithClips.map((team) => (
+                        <option key={team.teamId} value={team.teamId}>{team.name}</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label={`Season & Draft Profile Only (${profileOnlyTeams.length} teams)`}>
+                      {profileOnlyTeams.map((team) => (
+                        <option key={team.teamId} value={team.teamId}>{team.name}</option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  pack.teams.map((team) => (
+                    <option key={team.teamId} value={team.teamId}>{team.name}</option>
+                  ))
+                )}
+              </select>
+            </label>
+          </div>
+
+          <nav className="primary-nav" aria-label="Coaching views">
+            <button
+              type="button"
+              className={`nav-tab ${view === 'brief' ? 'active' : ''}`}
+              aria-pressed={view === 'brief'}
+              onClick={() => switchView('brief')}
+            >
+              <span className="nav-step mono" aria-hidden="true">1</span>
+              <span>Replay</span>
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${view === 'planner' ? 'active' : ''}`}
+              aria-pressed={view === 'planner'}
+              onClick={() => switchView('planner')}
+            >
+              <span className="nav-step mono" aria-hidden="true">2</span>
+              <span>Draft</span>
+              {effectiveBurnCount > 0 && <span className="nav-badge mono">{effectiveBurnCount}</span>}
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${view === 'season' ? 'active' : ''}`}
+              aria-pressed={view === 'season'}
+              onClick={() => switchView('season')}
+            >
+              <span className="nav-step mono" aria-hidden="true">3</span>
+              <span>Season</span>
+            </button>
+          </nav>
+
+          <div className="header-utilities">
+            <button
+              type="button"
+              className="guide-trigger mono"
+              aria-label="Quick guide"
+              title="How TapeRoom works & shortcuts"
+              onClick={() => setGuideOpen(true)}
+            >
+              ?
+            </button>
+            <button
+              type="button"
+              className={`filter-disclosure ${filtersOpen ? 'open' : ''}`}
+              aria-controls="tape-filters"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen(!filtersOpen)}
+            >
+              Filters{hasActiveFilters ? ' •' : ''}
+            </button>
+            {coachBriefData && <CoachBriefActions brief={coachBriefData.brief} />}
+          </div>
         </div>
 
-        <label className="header-opponent">
-          <span className="eyebrow">{coachBriefData?.selfScout ? 'Self-scout' : 'Opponent'}</span>
-          <select
-            className="team-select"
-            value={plannerTeamId}
-            onChange={(event) => handleSelectOpponent(event.target.value)}
-            aria-label="Team to scout"
-          >
-            {teamsWithClips.length > 0 && profileOnlyTeams.length > 0 ? (
-              <>
-                <optgroup label={`With 2D Film Clips (${teamsWithClips.length} teams · ${pack.clips.length} cuts)`}>
-                  {teamsWithClips.map((team) => (
-                    <option key={team.teamId} value={team.teamId}>{team.name}</option>
-                  ))}
-                </optgroup>
-                <optgroup label={`Season Profile & Fearless Draft Only (${profileOnlyTeams.length} teams)`}>
-                  {profileOnlyTeams.map((team) => (
-                    <option key={team.teamId} value={team.teamId}>{team.name}</option>
-                  ))}
-                </optgroup>
-              </>
-            ) : (
-              pack.teams.map((team) => (
-                <option key={team.teamId} value={team.teamId}>{team.name}</option>
-              ))
-            )}
-          </select>
-        </label>
-
-        <button type="button" className={`filter-disclosure ${filtersOpen ? 'open' : ''}`} aria-controls="tape-filters" aria-expanded={filtersOpen}
-          onClick={() => setFiltersOpen(!filtersOpen)}>
-          Filters{leadFlipsOnly || teamFilter !== 'ALL' || breakTypeFilter !== 'ALL' ? ' •' : ''}
-        </button>
         <div id="tape-filters" className={`header-filters ${filtersOpen ? 'expanded' : ''}`} aria-label="Tape filters">
           <label className="header-filter">
-            <span className="sr-only">Match filter</span>
+            <span className="filter-caption">Match involves</span>
             <select
               className="filter-select"
               value={teamFilter}
               onChange={(event) => setTeamFilter(event.target.value)}
               aria-label="Filter turning points by match team"
             >
-              <option value="ALL">All matches</option>
+              <option value="ALL">Any opponent</option>
               {teamOptions.map((team) => (
                 <option key={team.teamId} value={team.teamId}>{team.name}</option>
               ))}
@@ -473,10 +595,10 @@ export const App: React.FC = () => {
             aria-pressed={leadFlipsOnly}
             onClick={() => setLeadFlipsOnly((enabled) => !enabled)}
           >
-            Lead Flips
+            Lead Flips Only
           </button>
           <label className="header-filter break-filter">
-            <span className="sr-only">Break type</span>
+            <span className="filter-caption">Break cause</span>
             <select
               className="filter-select"
               value={breakTypeFilter}
@@ -487,73 +609,146 @@ export const App: React.FC = () => {
               {breakOptions.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
             </select>
           </label>
-          <span className="quick-filter-count mono" aria-live="polite">{focusedClips.length} {focusedClips.length === 1 ? 'cut' : 'cuts'}</span>
+          <span className="quick-filter-count mono" aria-live="polite">
+            {focusedClips.length} {focusedClips.length === 1 ? 'cut' : 'cuts'}
+          </span>
         </div>
-
-        {coachBriefData && <CoachBriefActions brief={coachBriefData.brief} />}
       </header>
 
-      <main className="studio-grid">
-        <section className="tape-column" aria-label="The Tape">
-          {activeClip && stageMode === 'replay' ? (
-            <section ref={stageRef} className="center-stage" data-flip={change?.side} aria-label="60-second tactical replay">
-              <RiftCanvas
-                key={activeClip.clipId}
-                liveFlip={liveFlip}
-                moments={moments}
-                clip={activeClip}
-                currentTime={currentTime}
-                showTrails={showTrails}
-                showNames={showNames}
-                showZones={showZones}
-                seasonBreakCount={focusProfile?.totalBreaksAgainst}
-                onShowSeasonMap={
-                  focusProfile
-                    ? () => {
-                        setIsPlaying(false);
-                        setStageMode('season-map');
-                      }
-                    : undefined
-                }
-                onToggleTrails={() => setShowTrails((value) => !value)}
-                onToggleNames={() => setShowNames((value) => !value)}
-                onToggleZones={() => setShowZones((value) => !value)}
-              />
-              <GoldScrubber
-                key={`plot-${activeClip.clipId}`}
-                moments={moments}
-                clip={activeClip}
-                currentTime={currentTime}
-                isPlaying={isPlaying}
-                speed={speed}
-                onSeek={(time) => {
-                  setIsPlaying(false);
-                  setCurrentTime(Math.max(activeClip.startSec, Math.min(activeClip.endSec, time)));
-                }}
-                onTogglePlay={() => setIsPlaying((playing) => !playing)}
-                onCycleSpeed={handleCycleSpeed}
-                onStep={(delta) => {
-                  setIsPlaying(false);
-                  setCurrentTime((time) => Math.max(activeClip.startSec, Math.min(activeClip.endSec, time + delta)));
-                }}
-              />
-            </section>
-          ) : activeClip && stageMode === 'season-map' && focusProfile ? (
-            <TeamBreakMap
-              team={focusProfile}
-              teamsWithClips={teamsWithClips}
-              allClips={pack.clips}
-              clipCountByTeam={clipCountByTeam}
-              validGames={pack.summary.validGames}
-              onJumpTeam={handleQuickJumpTeam}
-              onBackToReplay={() => setStageMode('replay')}
-            />
+      {/* 2. Clean Centered Workspace (1 Clear Lens Per Tab) */}
+      <main className="workspace-shell">
+        {view === 'brief' ? (
+          activeClip && coachBriefData ? (
+            <div className="film-workspace">
+              {/* Explicit Curated 60s Playoff Clips Bar */}
+              <div className="cut-strip" aria-label="Opponent turning-point tape">
+                <span className="cut-strip-label mono">
+                  {showCuratedShelf ? 'Playoff clips' : 'Filtered clips'}
+                </span>
+                <div className="cut-strip-pills">
+                  {showCuratedShelf ? (
+                    teamsWithClips.map((team) => {
+                      const sample = pack.clips.find((c) => c.breakingTeamId === team.teamId);
+                      if (!sample) return null;
+                      const isCurrent = team.teamId === plannerTeamId;
+                      return (
+                        <button
+                          key={team.teamId}
+                          type="button"
+                          className={`cut-pill ${isCurrent ? 'active' : ''}`}
+                          aria-pressed={isCurrent}
+                          onClick={() => handleQuickJumpTeam(team.teamId)}
+                        >
+                          <span className="cut-pill-team">{compactTeamName(team.name)}</span>
+                          <span className="cut-pill-sep">·</span>
+                          <span className="cut-pill-type">{BREAK_CHIP_SHORT[sample.breakType] ?? sample.breakLabel}</span>
+                          {isCurrent && (
+                            <span className="cut-pill-gold mono">{formatGoldShort(sample.goldSwingBreaking)}</span>
+                          )}
+                        </button>
+                      );
+                    })
+                  ) : (
+                    focusedClips.map((clip) => {
+                      const isCurrent = clip.clipId === activeClip.clipId;
+                      return (
+                        <button
+                          key={clip.clipId}
+                          type="button"
+                          className={`cut-pill ${isCurrent ? 'active' : ''}`}
+                          aria-pressed={isCurrent}
+                          onClick={() => handleSelectClip(clip.clipId)}
+                        >
+                          <span className="cut-pill-team">
+                            {shortTeamTag(clip.blueTeam.name)}–{shortTeamTag(clip.redTeam.name)} G{clip.gameNumber}
+                          </span>
+                          <span className="cut-pill-sep">·</span>
+                          <span className="cut-pill-type">{BREAK_CHIP_SHORT[clip.breakType] ?? clip.breakLabel}</span>
+                          {isCurrent && (
+                            <span className="cut-pill-gold mono">{formatGoldShort(clip.goldSwingBreaking)}</span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* RIB.gg × Skybox EDGE 2-Column Main Stage */}
+              <div className="film-room-grid">
+                <section ref={stageRef} className="center-stage" data-flip={change?.side} aria-label="60-second tactical replay">
+                  <RiftCanvas
+                    key={activeClip.clipId}
+                    liveFlip={liveFlip}
+                    moments={moments}
+                    clip={activeClip}
+                    currentTime={currentTime}
+                    showTrails={showTrails}
+                    showNames={showNames}
+                    showZones={showZones}
+                    onToggleTrails={() => setShowTrails((value) => !value)}
+                    onToggleNames={() => setShowNames((value) => !value)}
+                    onToggleZones={() => setShowZones((value) => !value)}
+                    scrubber={
+                      <GoldScrubber
+                        key={`plot-${activeClip.clipId}`}
+                        moments={moments}
+                        clip={activeClip}
+                        currentTime={currentTime}
+                        isPlaying={isPlaying}
+                        speed={speed}
+                        onSeek={(time) => {
+                          setIsPlaying(false);
+                          setCurrentTime(Math.max(activeClip.startSec, Math.min(activeClip.endSec, time)));
+                        }}
+                        onTogglePlay={() => setIsPlaying((playing) => !playing)}
+                        onCycleSpeed={handleCycleSpeed}
+                        onStep={(delta) => {
+                          setIsPlaying(false);
+                          setCurrentTime((time) => Math.max(activeClip.startSec, Math.min(activeClip.endSec, time + delta)));
+                        }}
+                        layerControls={
+                          <div className="inline-map-layers" role="group" aria-label="Map overlay layers">
+                            <button type="button" className={`layer-pill ${showTrails ? 'on' : ''}`} aria-pressed={showTrails} onClick={() => setShowTrails((v) => !v)}>
+                              Trails
+                            </button>
+                            <button type="button" className={`layer-pill ${showZones ? 'on' : ''}`} aria-pressed={showZones} onClick={() => setShowZones((v) => !v)}>
+                              Zones
+                            </button>
+                            <button type="button" className={`layer-pill ${showNames ? 'on' : ''}`} aria-pressed={showNames} onClick={() => setShowNames((v) => !v)}>
+                              Names
+                            </button>
+                          </div>
+                        }
+                      />
+                    }
+                  />
+                </section>
+
+                <div className="film-brief-col">
+                  <BreakDiagnosis
+                    liveFlip={liveFlip}
+                    clip={activeClip}
+                    selfScout={coachBriefData.selfScout}
+                    breakingProfile={focusProfile}
+                    targetBans={coachBriefData.plan.targetBans}
+                    activeBreakShort={coachBriefData.plan.activeBreakShort}
+                    hasBreakEvidence={coachBriefData.plan.hasBreakEvidence}
+                    onJumpToEvent={(time) => {
+                      setIsPlaying(false);
+                      setCurrentTime(time);
+                      stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }}
+                    onOpenFearlessPlan={() => switchView('planner')}
+                  />
+                </div>
+              </div>
+            </div>
           ) : hasActiveFilters && (clipCountByTeam.get(plannerTeamId) ?? 0) > 0 ? (
             <div className="stage-empty-state">
               <div className="demo-cap-card">
-                <span className="eyebrow mono">FILTERS ACTIVE</span>
-                <h2>No matching 2D cut for {focusProfile?.name ?? 'this team'} under current filters.</h2>
-                <p className="muted">Reset the active match, Lead Flip, or break-type filters to restore this team&apos;s 60-second replay.</p>
+                <h2>No matching replay under current filters.</h2>
+                <p className="muted">Reset filters to restore {focusProfile?.name ?? 'this team'}&apos;s 60-second replay.</p>
                 <button type="button" className="btn-primary" onClick={resetAllFilters}>
                   Reset filters
                 </button>
@@ -568,201 +763,85 @@ export const App: React.FC = () => {
               validGames={pack.summary.validGames}
               onJumpTeam={handleQuickJumpTeam}
             />
-          ) : (
-            <div className="stage-empty-state">
-              <div className="demo-cap-card">
-                <span className="eyebrow mono">SEASON PROFILE ACTIVE</span>
-                <h2>Select an opponent above to view 2D telemetry.</h2>
-              </div>
-            </div>
-          )}
+          ) : null
+        ) : view === 'planner' ? (
+          coachBriefData ? (
+            <FearlessPlanner
+              teams={pack.teams}
+              clips={focusedClips}
+              selectedTeamId={coachBriefData.opponent.teamId}
+              onWatchClip={(clipId) => {
+                handleSelectClip(clipId);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              lockedChampions={lockedChampions}
+              gameLocks={activeGameLocks}
+              seriesGame={seriesGame}
+              seriesLength={seriesLength}
+              onSeriesLengthChange={(length) => {
+                setSeriesLength(length);
+                setSeriesGame((game) => Math.min(game, length));
+                setLocksByGame((prev) => trimLocksForSeriesLength(prev, length));
+              }}
+              plan={coachBriefData.plan}
+              linkedFilmContext={getLinkedFilmContext(activeClip ?? undefined, plannerTeamId)}
+              onBackToLinkedClip={() => switchView('brief')}
+              simulateLocks={simulateLocks}
+              simulatedChampions={coachBriefData.locks.simulated}
+              onSimulateChange={setSimulateLocks}
+              onLockedChampionsChange={(nextList) =>
+                setLocksByGame(nextList.length ? { [seriesGame]: nextList } : {})
+              }
+              onToggleLock={(champion) =>
+                setLocksByGame((prev) => toggleGameLock(prev, champion, seriesGame))
+              }
+              onResetSeries={() => {
+                setSeriesGame(1);
+                setLocksByGame({});
+                setSimulateLocks(false);
+              }}
+              onSeriesGameChange={setSeriesGame}
+            />
+          ) : null
+        ) : focusProfile ? (
+          <TeamBreakMap
+            team={focusProfile}
+            teamsWithClips={teamsWithClips}
+            allClips={pack.clips}
+            clipCountByTeam={clipCountByTeam}
+            validGames={pack.summary.validGames}
+            onJumpTeam={handleQuickJumpTeam}
+            onBackToReplay={activeClip ? () => switchView('brief') : undefined}
+          />
+        ) : null}
 
-          <section className="tape-reel" aria-label="Opponent turning-point tape" title="Keyboard: Space Play · ←/→ ±5s · B Break · J/K Cuts">
-            <div className="tape-reel-heading">
-              <span className="eyebrow mono">CUTS · {focusedClips.length}</span>
-            </div>
-            {focusedClips.length > 0 ? (
-              <div className="reel-list">
-                {focusedClips.map((clip) => (
-                  <button
-                    key={clip.clipId}
-                    type="button"
-                    className={`reel-item ${clip.clipId === activeClip?.clipId ? 'active' : ''}`}
-                    aria-pressed={clip.clipId === activeClip?.clipId}
-                    onClick={() => handleSelectClip(clip.clipId)}
-                  >
-                    <div className="reel-top">
-                      <span className={`break-pill ${clip.leadFlip ? 'flip' : ''}`}>
-                        {clip.leadFlip ? 'LEAD FLIP' : clip.breakLabel}
-                      </span>
-                      <span className="mono neg">{formatGoldShort(clip.goldSwingBreaking)}</span>
-                    </div>
-                    <div className="reel-title">{clip.blueTeam.name} vs {clip.redTeam.name} · G{clip.gameNumber}</div>
-                    <div className="reel-meta mono">
-                      <span>{formatClock(clip.startSec)}–{formatClock(clip.endSec)}</span>
-                      <span>{clip.date}</span>
-                    </div>
-                  </button>
-                ))}
-                {otherLiveTeams.length > 0 && (
-                  <div className="other-cuts-strip" role="group" aria-label="Other live Playoff cuts">
-                    {otherLiveTeams.map((t) => {
-                      const sample = pack.clips.find((c) => c.breakingTeamId === t.teamId);
-                      const shortTeam = TEAM_CHIP_SHORT[t.name] ?? t.name;
-                      const shortBreak = sample ? (BREAK_CHIP_SHORT[sample.breakType] ?? sample.breakLabel) : '2D';
-                      return (
-                        <button
-                          key={t.teamId}
-                          type="button"
-                          className="quick-cut-pill mono"
-                          title={`Jump to ${t.name} 60s Playoff cut (${sample?.breakLabel ?? '2D replay'})`}
-                          onClick={() => handleQuickJumpTeam(t.teamId)}
-                        >
-                          ▶ {shortTeam} {shortBreak}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="empty-reel-state">
-                {hasActiveFilters ? (
-                  <>
-                    <span>No cuts match these filters.</span>
-                    <button type="button" className="btn-ghost mono" onClick={resetAllFilters}>
-                      Reset filters
-                    </button>
-                  </>
-                ) : (
-                  <span className="muted small">
-                    Hosted §4(b) demo: 0 cuts for {focusProfile?.name ?? 'this team'} — season profile &amp; Fearless Draft active.
-                  </span>
-                )}
-              </div>
-            )}
-          </section>
-        </section>
-
-        <aside ref={bookRef} className="book-pane" aria-label="The Call">
-          <div className="book-topbar">
-            <nav className="book-switcher" aria-label="Coaching views">
-              <button
-                type="button"
-                className={`book-tab ${view === 'brief' ? 'active' : ''}`}
-                aria-pressed={view === 'brief'}
-                onClick={() => switchBook('brief')}
-              >
-                01 Break Brief
-              </button>
-              <button
-                type="button"
-                className={`book-tab ${view === 'planner' ? 'active' : ''}`}
-                aria-pressed={view === 'planner'}
-                onClick={() => switchBook('planner')}
-              >
-                02 Fearless Draft
-              </button>
-            </nav>
-          </div>
-
-          <div className="book-scroll" key={view === 'brief' ? `brief-${activeClip?.clipId}` : view}>
-            {view === 'brief' ? (
-              activeClip && coachBriefData ? (
-                <BreakDiagnosis
-                  liveFlip={liveFlip}
-                  clip={activeClip}
-                  selfScout={coachBriefData.selfScout}
-                  breakingProfile={focusProfile}
-                  targetBans={coachBriefData.plan.targetBans}
-                  activeBreakShort={coachBriefData.plan.activeBreakShort}
-                  hasBreakEvidence={coachBriefData.plan.hasBreakEvidence}
-                  onJumpToEvent={(time) => {
-                    setStageMode('replay');
-                    setIsPlaying(false);
-                    setCurrentTime(time);
-                    stageRef.current?.scrollIntoView({ block: 'nearest' });
-                  }}
-                  onOpenFearlessPlan={() => switchBook('planner')}
-                />
-              ) : (
-                <div className="book-empty-state">
-                  <span className="eyebrow mono">HOSTED PROFILE VIEW</span>
-                  <h2>No 2D clip attached for {focusProfile?.name ?? 'this team'}.</h2>
-                  <p className="muted">
-                    Full season break patterns, target bans, and Cloud9 role pools are ready in Fearless Draft.
-                  </p>
-                  <button type="button" className="btn-cta" onClick={() => switchBook('planner')}>
-                    Open Fearless Draft →
-                  </button>
-                </div>
-              )
-            ) : coachBriefData ? (
-              <FearlessPlanner
-                teams={pack.teams}
-                clips={focusedClips}
-                selectedTeamId={coachBriefData.opponent.teamId}
-                onWatchClip={(clipId) => {
-                  handleSelectClip(clipId);
-                  stageRef.current?.scrollIntoView({ block: 'nearest' });
-                }}
-                lockedChampions={lockedChampions}
-                gameLocks={activeGameLocks}
-                seriesGame={seriesGame}
-                seriesLength={seriesLength}
-                onSeriesLengthChange={(length) => {
-                  setSeriesLength(length);
-                  setSeriesGame((game) => Math.min(game, length));
-                  setLocksByGame((prev) => trimLocksForSeriesLength(prev, length));
-                }}
-                plan={coachBriefData.plan}
-                linkedFilmContext={getLinkedFilmContext(activeClip ?? undefined, plannerTeamId)}
-                onBackToLinkedClip={() => {
-                  setView('brief');
-                  stageRef.current?.scrollIntoView({ block: 'nearest' });
-                }}
-                simulateLocks={simulateLocks}
-                simulatedChampions={coachBriefData.locks.simulated}
-                onSimulateChange={setSimulateLocks}
-                onLockedChampionsChange={(nextList) =>
-                  setLocksByGame(nextList.length ? { [seriesGame]: nextList } : {})
-                }
-                onToggleLock={(champion) =>
-                  setLocksByGame((prev) => toggleGameLock(prev, champion, seriesGame))
-                }
-                onResetSeries={() => {
-                  setSeriesGame(1);
-                  setLocksByGame({});
-                  setSimulateLocks(false);
-                }}
-                onSeriesGameChange={setSeriesGame}
-              />
-            ) : (
-              <div className="book-empty-state">No opponent profiles are available for the Fearless planner.</div>
-            )}
-          </div>
-        </aside>
+        <footer className="footer-bar">
+          <span className="footer-metrics mono">
+            {pack.summary.seriesParsed} series · {pack.summary.validGames.toLocaleString()} games · {pack.summary.totalTurningPoints.toLocaleString()} breaks
+          </span>
+          <span className="license-notice">{notice}</span>
+          <details className="source-note">
+            <summary>Data notes</summary>
+            <p>{pack.licenseNotice} First scuttle by jungler: {pack.summary.roleVerification.firstScuttleByJunglerPct}%.
+              {' '}Playoff holdout ({pack.summary.backtest.evaluatedPlayoffBreaks} breaks): Top-2 {pack.summary.backtest.teamTop2MatchPct}% vs baseline {pack.summary.backtest.globalTop2BaselinePct}%
+              {pack.summary.backtest.liftTop1EdgePp != null ? ` (Lift Top-1 ${pack.summary.backtest.liftTop1EdgePp >= 0 ? '+' : ''}${pack.summary.backtest.liftTop1EdgePp}pp)` : ''}.
+              {pack.summary.pitSetupSignal?.outnumberedGivenUnequalPct != null && (
+                <> Full-corpus −15s pit setups (n={pack.summary.pitSetupSignal.pitBreakSample.toLocaleString()}): {pack.summary.pitSetupSignal.outnumberedPct}% outnumbered · {pack.summary.pitSetupSignal.tiedPct}% tied · {pack.summary.pitSetupSignal.outnumberingPct}% up ({pack.summary.pitSetupSignal.outnumberedGivenUnequalPct}% of unequal setups break on the outnumbered side).</>
+              )}
+              {pack.summary.rollingBacktest && pack.summary.rollingBacktest.evaluatedBreaks > 0 && (
+                <> Rolling 2026 ({pack.summary.rollingBacktest.evaluatedBreaks.toLocaleString()} breaks / {pack.summary.rollingBacktest.teamsEvaluated} teams): Lift Top-1 {pack.summary.rollingBacktest.liftTop1MatchPct}% vs {pack.summary.rollingBacktest.liftTop1LeagueExpectedPct}% expected ({pack.summary.rollingBacktest.liftTop1EdgePp >= 0 ? '+' : ''}{pack.summary.rollingBacktest.liftTop1EdgePp}pp).</>
+              )}
+              {' '}Descriptive scouting context, not a win prediction.</p>
+          </details>
+        </footer>
       </main>
 
-      <footer className="footer-bar">
-        <span className="footer-metrics mono">
-          {pack.summary.seriesParsed} series · {pack.summary.validGames.toLocaleString()} games · {pack.summary.totalTurningPoints.toLocaleString()} breaks
-        </span>
-        <span className="license-notice">{notice}</span>
-        <details className="source-note">
-          <summary>Data notes</summary>
-          <p>{pack.licenseNotice} First scuttle by jungler: {pack.summary.roleVerification.firstScuttleByJunglerPct}%.
-            {' '}Playoff holdout ({pack.summary.backtest.evaluatedPlayoffBreaks} breaks): Top-2 {pack.summary.backtest.teamTop2MatchPct}% vs baseline {pack.summary.backtest.globalTop2BaselinePct}%
-            {pack.summary.backtest.liftTop1EdgePp != null ? ` (Lift Top-1 ${pack.summary.backtest.liftTop1EdgePp >= 0 ? '+' : ''}${pack.summary.backtest.liftTop1EdgePp}pp)` : ''}.
-            {pack.summary.pitSetupSignal?.outnumberedGivenUnequalPct != null && (
-              <> Full-corpus −15s pit setups (n={pack.summary.pitSetupSignal.pitBreakSample.toLocaleString()}): {pack.summary.pitSetupSignal.outnumberedPct}% outnumbered · {pack.summary.pitSetupSignal.tiedPct}% tied · {pack.summary.pitSetupSignal.outnumberingPct}% up ({pack.summary.pitSetupSignal.outnumberedGivenUnequalPct}% of unequal setups break on the outnumbered side).</>
-            )}
-            {pack.summary.rollingBacktest && pack.summary.rollingBacktest.evaluatedBreaks > 0 && (
-              <> Rolling 2026 ({pack.summary.rollingBacktest.evaluatedBreaks.toLocaleString()} breaks / {pack.summary.rollingBacktest.teamsEvaluated} teams): Lift Top-1 {pack.summary.rollingBacktest.liftTop1MatchPct}% vs {pack.summary.rollingBacktest.liftTop1LeagueExpectedPct}% expected ({pack.summary.rollingBacktest.liftTop1EdgePp >= 0 ? '+' : ''}{pack.summary.rollingBacktest.liftTop1EdgePp}pp).</>
-            )}
-            {' '}Descriptive scouting context, not a win prediction.</p>
-        </details>
-      </footer>
+      <QuickGuideModal
+        open={guideOpen}
+        teamCount={pack.teams.length}
+        onClose={() => setGuideOpen(false)}
+        onSelectView={switchView}
+      />
     </div>
   );
 };

@@ -36,16 +36,58 @@ function collectBrowserIssues(page: Page): string[] {
 }
 
 async function openFilmRoom(page: Page): Promise<void> {
-  await page.goto('/');
+  await page.goto('/?view=brief');
   await expect(page.getByRole('region', { name: '60-second tactical replay' })).toBeVisible();
   await expect(page.getByRole('slider', { name: '60-second gold swing timeline scrubber' })).toBeVisible();
 }
+
+test('presents a 1-screen title lobby with live 2D preview, 1-click entry, and opt-in quick guide', async ({ page }) => {
+  const browserIssues = collectBrowserIssues(page);
+  await mkdir(screenshotDirectory, { recursive: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  await expect(page.getByRole('heading', { name: /60 seconds/i })).toBeVisible();
+  await expect(page.locator('.lobby-rift-svg')).toBeVisible();
+  await expect(page.locator('.lobby-pick-chip')).toHaveCount(5);
+  await expect(page.getByText('Match data provided by GRID. Not endorsed by Riot Games.')).toBeVisible();
+  await page.screenshot({ path: `${screenshotDirectory}/title-screen-1440x900.png` });
+
+  for (const vp of [{ name: '1366x768', width: 1366, height: 768 }, { name: '360x800', width: 360, height: 800 }]) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    const dims = await page.evaluate(() => ({
+      docW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth,
+    }));
+    expect(dims.docW, `title lobby overflow at ${vp.name}`).toBeLessThanOrEqual(dims.clientW);
+    await page.screenshot({ path: `${screenshotDirectory}/title-screen-${vp.name}.png` });
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Enter Film Room →' }).first().click();
+  await expect(page.getByRole('region', { name: '60-second tactical replay' })).toBeVisible();
+
+  // Opt-in quick guide opens cleanly on demand and closes with Escape
+  await page.getByRole('button', { name: 'Quick guide' }).click();
+  await expect(page.getByRole('dialog', { name: /How to use TapeRoom/ })).toBeVisible();
+  await page.screenshot({ path: `${screenshotDirectory}/quick-guide-1440x900.png` });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: /How to use TapeRoom/ })).toHaveCount(0);
+
+  // Clicking TapeRoom brand returns cleanly to Title Lobby
+  await page.getByRole('button', { name: /TapeRoom/ }).click();
+  await expect(page.getByRole('heading', { name: /60 seconds/i })).toBeVisible();
+  expect(browserIssues, 'browser console, page, and same-origin network errors').toEqual([]);
+});
 
 test('captures the film room at every requested viewport and checks map integrity', async ({ page }) => {
   const browserIssues = collectBrowserIssues(page);
   await mkdir(screenshotDirectory, { recursive: true });
   await openFilmRoom(page);
-  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  // Calm initial state: paused at Setup -15s with pit setup zone visible
+  await expect(page.getByRole('button', { name: 'Play 60s Break', exact: true })).toBeVisible();
+  await expect(page.locator('.setup-callout')).toBeVisible();
+  await expect(page.locator('.verdict-headline')).toBeVisible();
   await page.getByTitle('Jump to inflection start').click();
   await page.mouse.move(0, 0);
 
@@ -102,6 +144,9 @@ test('keeps replay seeking synchronized and carries manual locks into Fearless D
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFilmRoom(page);
 
+  await expect(page.getByRole('button', { name: 'Play 60s Break', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Play 60s Break', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Play 60s Break', exact: true })).toBeVisible();
 
@@ -113,11 +158,12 @@ test('keeps replay seeking synchronized and carries manual locks into Fearless D
   const replayClock = await timeline.getAttribute('aria-valuetext');
   await expect(page.locator('.clock-readout')).toHaveText(replayClock ?? '');
 
-  await page.getByRole('button', { name: '02 Fearless Draft' }).click();
+  await page.getByRole('button', { name: /^Draft/ }).click();
   await expect(page.getByRole('heading', { name: /Counter|Self-scout/ })).toBeVisible();
   const secondGame = page.getByRole('button', { name: 'G2', exact: true });
   await secondGame.click();
   await expect(secondGame).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Preview G1 burns' })).toBeVisible();
 
   const firstLock = page.locator('button[title^="Lock "]').first();
   await expect(firstLock).toBeVisible();
@@ -161,15 +207,15 @@ test('keeps replay seeking synchronized and carries manual locks into Fearless D
   await page.getByRole('button', { name: `Unlock ${firstChampion}` }).click();
   await expect(page.locator('.locked-chip')).toHaveCount(1);
 
-  await page.getByRole('button', { name: '01 Break Brief' }).click();
-  await expect(page.getByRole('button', { name: '01 Break Brief' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Replay', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Replay', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.clock-readout')).toHaveText(replayClock ?? '');
   await page.getByRole('button', { name: /Open Fearless Draft/ }).click();
   await expect(page.locator('.locked-chip')).toHaveCount(1);
   await page.locator('.team-select').selectOption({ label: 'Cloud9 Kia' });
-  await page.getByRole('button', { name: '02 Fearless Draft' }).click();
+  await page.getByRole('button', { name: /^Draft/ }).click();
   await expect(page.getByRole('heading', { name: /Self-scout/ }).first()).toBeVisible();
-  await expect(page.getByText('0 locked · 0 manual', { exact: true })).toBeVisible();
+  await expect(page.getByText(/0 locked · 0 manual/)).toBeVisible();
   await expect(page.locator('.locked-chip')).toHaveCount(0);
   expect(browserIssues, 'browser console, page, and same-origin network errors').toEqual([]);
 });
@@ -188,12 +234,15 @@ test('reverses the observed lead change and cancels a clamped drag', async ({ pa
   await expect(page.locator('.pit-setup-radius')).toHaveCount(0);
   await setup.press('ArrowLeft');
   await expect(page.locator('.clock-readout')).toHaveText('19:25');
-  await page.locator('input[type="range"]').press('b');
+  await expect(page.locator('input[type="range"]')).toHaveCount(0);
+  await page.locator('.gold-svg').focus();
+  await page.locator('.gold-svg').press('b');
   await expect(page.locator('.clock-readout')).toHaveText('19:25');
+  await setup.focus();
   await setup.press('Space');
   await expect(page.locator('.setup-callout')).toBeVisible();
-  const flipBtn = page.getByRole('button', { name: /Flip → (Blue|Red)/ }).first();
-  const flipLabel = (await flipBtn.getAttribute('aria-label'))?.replace(/\s+\d\d:\d\d$/, '') ?? 'Flip → Red';
+  const flipBtn = page.getByRole('button', { name: /Flip → (C9|TL|FLY|LYON|SR|Blue|Red)/ }).first();
+  const flipLabel = (await flipBtn.getAttribute('aria-label'))?.replace(/\s+\d\d:\d\d$/, '') ?? 'Flip → C9';
   await flipBtn.click();
   await expect(page.locator('.phase-badge')).toHaveText(flipLabel);
   await expect(page.locator('.setup-callout')).toHaveCount(0);
@@ -213,6 +262,11 @@ test('reverses the observed lead change and cancels a clamped drag', async ({ pa
   await page.mouse.up();
   await expect(graph).toHaveAttribute('aria-valuenow', (await graph.getAttribute('aria-valuemin'))!);
   await expect(page.locator('.side-lineup button')).toHaveCount(10);
+  // Hovering a side-lineup player immediately surfaces live distance telemetry
+  await page.locator('.side-lineup button').first().hover();
+  await expect(page.locator('.player-telemetry-card')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.player-telemetry-card')).toHaveCount(0);
   for (const player of await page.locator('.side-lineup button').all()) {
     await player.press('Enter');
     await expect(player).toHaveAttribute('aria-pressed', 'true');
@@ -240,26 +294,27 @@ test('offers touch inspection and deliberate playback with reduced motion', asyn
   await page.getByRole('button', { name: '+5s', exact: true }).tap();
   await expect(page.locator('.clock-readout')).toHaveText('19:35');
   await page.getByRole('button', { name: 'Filters' }).tap();
-  await page.getByRole('button', { name: 'Lead Flips' }).tap();
+  await page.getByRole('button', { name: 'Lead Flips Only' }).tap();
   await expect(page.locator('.lead-flips-filter')).toHaveAttribute('aria-pressed', 'true');
   expect(issues).toEqual([]);
   await page.close();
 });
 
-test('auto-opens Fearless Draft with aggregated 2D season break map and live jump links for profile-only teams', async ({ page }) => {
+test('auto-opens Fearless Draft with full-width Season 2D Map and live jump links for profile-only teams', async ({ page }) => {
   const issues = collectBrowserIssues(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFilmRoom(page);
   await page.locator('.team-select').selectOption({ label: 'Disguised' });
   await expect(page.getByRole('heading', { name: 'Counter Disguised' })).toBeVisible();
-  await expect(page.locator('.team-break-map-stage .rift-svg')).toBeVisible();
-  await expect(page.locator('.demo-cap-card')).toBeVisible();
   await expect(page.locator('.exploit-strip')).toBeVisible();
   await expect(page.locator('.quick-lock-select')).toBeVisible();
+  await page.getByRole('button', { name: 'Season', exact: true }).click();
+  await expect(page.locator('.team-break-map-stage .rift-svg')).toBeVisible();
+  await expect(page.locator('.demo-cap-card')).toBeVisible();
   await page.screenshot({ path: `${screenshotDirectory}/profile-only-1440x900.png` });
   await page.locator('.demo-jump-btn').filter({ hasText: 'LYON' }).click();
   await expect(page.locator('.rift-svg')).toBeVisible();
-  await expect(page.getByRole('button', { name: '01 Break Brief' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Replay', exact: true })).toHaveAttribute('aria-pressed', 'true');
   // Verify Shopify Rebellion isolated side-lane catch overlay, Catch beat, and tile
   await page.locator('.team-select').selectOption({ label: 'Shopify Rebellion' });
   await expect(page.locator('.isolated-catch-radius')).toBeVisible();
@@ -277,15 +332,15 @@ test('auto-opens Fearless Draft with aggregated 2D season break map and live jum
   await expect(page.locator('.pinch-radar')).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('Latest 2026 starters')).toBeVisible();
   await page.screenshot({ path: `${screenshotDirectory}/flyquest-g2-fearless-1440x900.png` });
-  // Verify Season 2D Map toggle for clip-owning teams and quick Playoff cut switching
-  await page.goto('/');
-  await page.getByRole('button', { name: /Season 2D Map/ }).click();
+  // Verify full-width Season 2D Map tab and Playoff cut strip switching
+  await page.goto('/?view=brief');
+  await page.getByRole('button', { name: 'Season', exact: true }).click();
   await expect(page.locator('.team-break-map-stage .rift-svg')).toBeVisible();
   await expect(page.getByRole('button', { name: /Back to 60s Replay/ })).toBeVisible();
   await page.screenshot({ path: `${screenshotDirectory}/season-map-tl-1440x900.png` });
   await page.getByRole('button', { name: /Back to 60s Replay/ }).click();
   await expect(page.getByRole('region', { name: '60-second tactical replay' })).toBeVisible();
-  await page.locator('.quick-cut-pill').filter({ hasText: 'LYON' }).click();
+  await page.locator('.cut-pill').filter({ hasText: 'LYON' }).click();
   await expect(page.locator('.team-select')).toHaveValue('54198');
   await expect(page.getByRole('heading', { name: 'Baron Setup Collapse' })).toBeVisible();
   expect(issues).toEqual([]);

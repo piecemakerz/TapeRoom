@@ -1,9 +1,11 @@
 import type { LocksByGame } from './draft';
 
+export type WorkspaceView = 'brief' | 'planner' | 'season';
+
 export interface TapeRoomUrlState {
   teamId?: string;
   clipId?: string;
-  view?: 'brief' | 'planner';
+  view?: WorkspaceView;
   seriesLength?: 3 | 5;
   seriesGame?: number;
   locksByGame?: LocksByGame;
@@ -44,7 +46,8 @@ export function parseUrlState(search: string): TapeRoomUrlState {
   const teamId = params.get('team')?.trim() || undefined;
   const clipId = params.get('clip')?.trim() || undefined;
   const rawView = params.get('view');
-  const view = rawView === 'brief' || rawView === 'planner' ? rawView : undefined;
+  const view: WorkspaceView | undefined =
+    rawView === 'brief' || rawView === 'planner' || rawView === 'season' ? rawView : undefined;
   const rawLen = Number(params.get('len'));
   const seriesLength = rawLen === 3 || rawLen === 5 ? rawLen : undefined;
   const rawGame = Number(params.get('g'));
@@ -59,7 +62,7 @@ export function parseUrlState(search: string): TapeRoomUrlState {
 export function buildUrlSearch(state: {
   teamId?: string;
   clipId?: string;
-  view: 'brief' | 'planner';
+  view: WorkspaceView;
   seriesLength: 3 | 5;
   seriesGame: number;
   locksByGame?: LocksByGame;

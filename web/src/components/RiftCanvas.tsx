@@ -12,11 +12,15 @@ import {
 import {
   analyzePitSetupGaps,
   buildPlayerTelemetry,
+  compactTeamName,
   distanceToPit,
+  formatWalkTimeShort,
   getLiveTelemetrySummary,
   PIT_SETUP_RADIUS,
+  shortTeamTag,
 } from '../lib/riftTelemetry';
 import { replayMoments, trailStrengthAt } from '../lib/replayVisuals';
+import { RoleIcon } from './EsportsIcons';
 import { TacticalTerrain } from './TacticalTerrain';
 import type { TurningPointClip } from '../types';
 
@@ -33,21 +37,26 @@ interface RiftCanvasProps {
   onToggleTrails: () => void;
   onToggleNames: () => void;
   onToggleZones: () => void;
+  scrubber?: React.ReactNode;
 }
 
-const ROLE_PATH: Record<string, string> = {
-  TOP: 'M 0 -6 L 5 -1 L 3 5 L -3 5 L -5 -1 Z',
-  JGL: 'M -5 -4 L -1 0 L -5 4 M 5 -4 L 1 0 L 5 4 M -1 0 H 1',
-  MID: 'M 0 -5 L 5 4 H -5 Z',
-  BOT: 'M -5 -3 H 2 L 5 0 L 2 3 H -5 M -1 0 H 4',
-  SUP: 'M 0 -5 L 4 -3 V 1 Q 3 4 0 5 Q -3 4 -4 1 V -3 Z',
+const ROLE_ORDER = ['TOP', 'JGL', 'MID', 'BOT', 'SUP'];
+const ROLE_LETTER: Record<string, string> = {
+  TOP: 'T',
+  JGL: 'J',
+  MID: 'M',
+  BOT: 'B',
+  SUP: 'S',
 };
 
 const RoleGlyph: React.FC<{ role?: string }> = ({ role }) => (
-  <path
+  <text
     className={`role-glyph role-${role?.toLowerCase() ?? 'unknown'}`}
-    d={ROLE_PATH[role ?? ''] ?? 'M -4 -4 L 4 4 M 4 -4 L -4 4'}
-  />
+    textAnchor="middle"
+    dy="0.36em"
+  >
+    {ROLE_LETTER[role ?? ''] ?? '?'}
+  </text>
 );
 
 export const RiftCanvas: React.FC<RiftCanvasProps> = ({
@@ -63,6 +72,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   onToggleTrails,
   onToggleNames,
   onToggleZones,
+  scrubber,
 }) => {
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [hoveredPlayerId, setHoveredPlayerId] = useState<string | null>(null);
@@ -77,8 +87,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     [clip.roster],
   );
   const lineups = useMemo(() => {
-    const order = Object.keys(ROLE_PATH);
-    return [...clip.roster].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+    return [...clip.roster].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
   }, [clip.roster]);
 
   const state = useMemo(
@@ -102,6 +111,12 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
   const dragonPt = projectRift(DRAGON_COORDS.x, DRAGON_COORDS.y);
   const focusPit = clip.geoMeta.focusPit;
   const setupGaps = useMemo(() => analyzePitSetupGaps(clip), [clip]);
+  const setupGapById = useMemo(
+    () => new Map((setupGaps ?? []).map((gap) => [gap.id, gap])),
+    [setupGaps],
+  );
+  const blueTag = shortTeamTag(clip.blueTeam.name);
+  const redTag = shortTeamTag(clip.redTeam.name);
   const isPreRoll = currentTime < clip.inflectionSec;
   const activePlayerId = hoveredPlayerId ?? selectedPlayerId;
   const activePlayer = state.players.find((player) => player.id === activePlayerId);
@@ -154,8 +169,8 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
         if (!token) return [];
         const pitPt = focusPit === 'BARON' ? baronPt : dragonPt;
         const distance = distanceToPit(token, focusPit);
-        const distanceText = distance >= 1000 ? `${(distance / 1000).toFixed(1)}k` : `${Math.round(distance)}`;
-        const labelWidth = distanceText.length * 7 + 14;
+        const distanceText = formatWalkTimeShort(distance);
+        const labelWidth = distanceText.length * 7.5 + 14;
         const labelHeight = 18;
         const x = Math.max(labelWidth / 2 + 5, Math.min(MAP_SIZE - labelWidth / 2 - 5, (token.sx + pitPt.sx) / 2));
         const y = Math.max(labelHeight / 2 + 5, Math.min(MAP_SIZE - labelHeight / 2 - 5, (token.sy + pitPt.sy) / 2));
@@ -189,7 +204,6 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
     if (y !== undefined) occupied.push({ x, y, w, h: 13 });
     return { event, pt, x, y, text };
   });
-  // Reserve the selected name first. In a pile-up, keep tokens clickable rather than stacking labels.
   const labels = showNames ? [...tokens]
     .sort((a, b) => Number(b.id === activePlayerId) - Number(a.id === activePlayerId))
     .map((player) => {
@@ -214,63 +228,43 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
 
   return (
     <div className="rift-stage">
-      {/* Broadcast Top HUD */}
+      {/* 1. Clean Broadcast Scoreboard (Zero Jargon Tags) */}
       <div className="broadcast-hud">
         <div className="hud-team blue">
           <span className="side-dot blue" />
-          <span className="team-label">{clip.blueTeam.name}</span>
+          <span className="team-label team-full" title={clip.blueTeam.name}>{compactTeamName(clip.blueTeam.name)}</span>
+          <span className="team-label team-short" aria-hidden="true">{blueTag}</span>
           <span className="gold-readout mono">{(state.blueGold / 1000).toFixed(1)}k</span>
         </div>
 
         <div className="hud-center">
           <div className={`phase-badge ${isPreRoll ? 'preroll' : 'live'}`}>
-            {liveFlip ?? (isPreRoll ? `SETUP −${Math.ceil(clip.inflectionSec - currentTime)}s` : 'BREAK WINDOW')}
+            {liveFlip ?? (isPreRoll ? `SETUP −${Math.ceil(clip.inflectionSec - currentTime)}s` : 'KEY FIGHT')}
           </div>
           <div className="clock-readout mono">{formatClock(currentTime)}</div>
           <div className={`diff-pill mono ${state.goldDiffBlue > 0 ? 'blue' : state.goldDiffBlue < 0 ? 'red' : 'even'}`}>
-            {state.goldDiffBlue > 0 ? 'BLUE ' : state.goldDiffBlue < 0 ? 'RED ' : 'EVEN '}
+            {state.goldDiffBlue > 0 ? `${blueTag} ` : state.goldDiffBlue < 0 ? `${redTag} ` : 'EVEN '}
             {formatGoldShort(Math.abs(state.goldDiffBlue))}
           </div>
         </div>
 
         <div className="hud-team red">
           <span className="gold-readout mono">{(state.redGold / 1000).toFixed(1)}k</span>
-          <span className="team-label">{clip.redTeam.name}</span>
+          <span className="team-label team-full" title={clip.redTeam.name}>{compactTeamName(clip.redTeam.name)}</span>
+          <span className="team-label team-short" aria-hidden="true">{redTag}</span>
           <span className="side-dot red" />
         </div>
       </div>
 
-      <div className="live-telemetry mono" aria-label="Live interpolated telemetry">
-        <span><strong>ALIVE</strong> {liveTelemetry.alive}</span>
-        <span><strong>VISION</strong> {liveTelemetry.vision}</span>
-        <span><strong>FWD</strong> {liveTelemetry.forward}</span>
-        {showSetupCallout && (
-          <span className="setup-callout" aria-label={`${clip.geoMeta.blueSetupCount} Blue versus ${clip.geoMeta.redSetupCount} Red at ${focusPit} pit, 15 seconds before the break`}>
-            {focusPit} · <span className="blue">●</span> {clip.geoMeta.blueSetupCount}v{clip.geoMeta.redSetupCount} @ -15s <span className="red">◆</span>
-          </span>
-        )}
-      </div>
-
-      {/* Original schematic terrain with player telemetry projected from source coordinates. */}
+      {/* 2. Large, Unobstructed 2D Map Stage (Zero Flanking Sidebars — RIB.gg Pattern!) */}
       <div className="rift-svg-wrap">
-        {(['blue', 'red'] as const).map((side) => (
-          <div key={side} className={`side-lineup ${side}`} aria-label={`${side} players`} title="Click any player to inspect pit distance">
-            <span className="eyebrow mono">{side === 'blue' ? '● Blue' : '◆ Red'}</span>
-            {lineups.filter((player) => player.side === side).map((player) => {
-              const token = tokens.find((item) => item.id === player.id);
-              return (
-                <button key={player.id} type="button" disabled={!token} aria-pressed={selectedPlayerId === player.id}
-                  aria-label={`${side} ${player.role} · ${player.name} · ${player.champion}`}
-                  data-active={activePlayerId === player.id} onClick={() => togglePlayer(player.id)}>
-                  <span className="mono">{player.role}</span>
-                  <strong>{player.champion}</strong>
-                  <small>{player.name}</small>
-                  {token && !token.alive && <span className="dead-player">Dead</span>}
-                </button>
-              );
-            })}
+        {showSetupCallout && (
+          <div className="map-floating-status mono">
+            <span className="setup-callout" aria-label={`${clip.geoMeta.blueSetupCount} Blue versus ${clip.geoMeta.redSetupCount} Red at ${focusPit} pit, 15 seconds before the break`}>
+              {focusPit} · <span className="blue">●</span> {clip.geoMeta.blueSetupCount}v{clip.geoMeta.redSetupCount} @ -15s <span className="red">◆</span>
+            </span>
           </div>
-        ))}
+        )}
         <svg
           viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`}
           className="rift-svg"
@@ -367,7 +361,6 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             {pitClear(dragonPt.sx, dragonPt.sy + 26) && <text x={dragonPt.sx} y={dragonPt.sy + 31} textAnchor="middle" className="objective-label dragon">DRAGON PIT</text>}
           </g>
 
-          {/* Exact-Coordinate Structures / Turrets from GRID */}
           <g>
             {clip.towers.map((tw) => {
               const pt = projectRift(tw.x, tw.y);
@@ -378,15 +371,7 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
               return (
                 <g key={tw.id}>
                   {justDestroyed && (
-                    <circle
-                      cx={pt.sx}
-                      cy={pt.sy}
-                      r="18"
-                      fill="none"
-                      stroke="#F59E0B"
-                      strokeWidth="2.5"
-                      strokeOpacity="0.85"
-                    />
+                    <circle cx={pt.sx} cy={pt.sy} r="18" fill="none" stroke="#F59E0B" strokeWidth="2.5" strokeOpacity="0.85" />
                   )}
                   <rect
                     x={pt.sx - 4.5}
@@ -404,7 +389,6 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             })}
           </g>
 
-          {/* 14-Second Player Movement Trails */}
           {showTrails &&
             Array.from(trails.entries()).flatMap(([pid, trail]) => trail.points.slice(1).map((point, index) => {
               const previous = trail.points[index];
@@ -451,7 +435,6 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             </g>
           )}
 
-          {/* Live Kill / Objective Event Pulses */}
           {eventLabels.map(({ event, pt, x, y, text }, index) => {
             const isObj = event.kind !== 'KILL';
             const color = isObj ? '#FBBF24' : event.side === 'blue' ? '#38BDF8' : '#FB7185';
@@ -469,7 +452,6 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
             );
           })}
 
-          {/* 10 Simultaneous Interpolated Players */}
           {tokens.map((pl) => {
             const meta = rosterById.get(pl.id);
             const fill = pl.side === 'blue' ? '#00AEEF' : '#F43F5E';
@@ -503,11 +485,11 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
                   {pl.side === 'blue'
                     ? <circle r="16" fill="#071018" stroke={fill} strokeWidth="3" />
                     : <rect x="-13" y="-13" width="26" height="26" rx="3" transform="rotate(45)" fill="#140d17" stroke={fill} strokeWidth="3" />}
-                  <circle r="12" fill={fill} fillOpacity={pl.alive ? 0.82 : 0.24} />
-                  <g transform="scale(1.35)" className={pl.alive ? 'role-mark' : 'role-mark inactive'} aria-hidden="true">
+                  <circle r="13" fill={fill} fillOpacity={pl.alive ? 0.88 : 0.22} />
+                  <g className={pl.alive ? 'role-mark' : 'role-mark inactive'} aria-hidden="true">
                     <RoleGlyph role={meta?.role} />
                   </g>
-                  {!pl.alive && <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" className="dead-mark" aria-hidden="true" />}
+                  {!pl.alive && <path d="M -7 -7 L 7 7 M 7 -7 L -7 7" className="dead-mark" aria-hidden="true" />}
                 </g>
               </g>
             );
@@ -521,28 +503,33 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           )}
           {labels}
         </svg>
-      </div>
-      <div className="map-toggles">
+
         {telemetry && (
           <aside className="player-telemetry-card" aria-live="polite" aria-label="Selected player telemetry">
             <div className="player-telemetry-heading">
               <span className={`side-dot ${activePlayer?.side}`} />
               <strong>{telemetry.champion}</strong>
               <span className="role-tag mono">{telemetry.role}</span>
+              <span className="muted">{telemetry.player}</span>
             </div>
-            <div className="player-telemetry-grid">
-              <span>Player</span><strong>{telemetry.player}</strong>
-              <span>K/D</span><strong className="mono">{telemetry.kills}/{telemetry.deaths}</strong>
-              <span>Status</span><strong className={telemetry.status === 'Alive' ? 'pos' : 'neg'}>{telemetry.status}</strong>
-              <span>To {telemetry.pit}</span>
-              <strong className="mono">
+            <div className="player-telemetry-grid mono">
+              <span>{telemetry.kills}/{telemetry.deaths}</span>
+              <strong className={telemetry.status === 'Alive' ? 'pos' : 'neg'}>{telemetry.status}</strong>
+              <span>
                 {telemetry.distanceToPit >= 1000
-                  ? `${(telemetry.distanceToPit / 1000).toFixed(1)}k units`
-                  : `${Math.round(telemetry.distanceToPit)} units`}
-              </strong>
+                  ? `${(telemetry.distanceToPit / 1000).toFixed(1)}k`
+                  : `${Math.round(telemetry.distanceToPit)}`} to {telemetry.pit}
+              </span>
             </div>
           </aside>
         )}
+      </div>
+
+      {/* 3. Unified Media Bar & Gold Timeline Directly Below Map */}
+      {scrubber}
+
+      {/* 4. Mobile Picker / Optional Standalone Stage Switch (Hidden on clean desktop when scrubber hosts toggles) */}
+      <div className={`map-toggles ${scrubber && !onShowSeasonMap ? 'mobile-only-toggles' : ''}`}>
         <select className="player-picker" aria-label="Inspect any player" value={selectedPlayerId ?? ''}
           onChange={(event) => { setHoveredPlayerId(null); setSelectedPlayerId(event.target.value || null); }}>
           <option value="">{selectedPlayerId ? 'Clear' : 'Inspect'}</option>
@@ -551,28 +538,77 @@ export const RiftCanvas: React.FC<RiftCanvasProps> = ({
           </option>)}
         </select>
         <button type="button" className={`toggle-chip ${showTrails ? 'on' : ''}`} aria-pressed={showTrails} onClick={onToggleTrails}>
-          14s Trails
+          Trails
         </button>
         <button type="button" className={`toggle-chip ${showZones ? 'on' : ''}`} aria-pressed={showZones} onClick={onToggleZones}>
-          Pit Layout
+          Zones
         </button>
         <button type="button" className={`toggle-chip ${showNames ? 'on' : ''}`} aria-pressed={showNames} onClick={onToggleNames}>
-          Champions
+          Names
         </button>
         {onShowSeasonMap && (
-          <button
-            type="button"
-            className="toggle-chip season-map-toggle mono"
-            title="Switch to this team's aggregated 6-zone 2D Season Break Map"
-            onClick={onShowSeasonMap}
-          >
-            Season 2D Map{seasonBreakCount ? ` (${seasonBreakCount})` : ''}
-          </button>
+          <div className="stage-mode-switch" role="group" aria-label="Stage view mode">
+            <button type="button" className="stage-mode-tab active" aria-pressed="true">60s Replay</button>
+            <button type="button" className="stage-mode-tab" aria-pressed="false" onClick={onShowSeasonMap}>
+              Season 2D Map{seasonBreakCount ? ` (${seasonBreakCount})` : ''}
+            </button>
+          </div>
         )}
-        <span className="map-meta mono">
-          {clip.event} · Patch {clip.patch || '—'}
-        </span>
       </div>
+
+      {/* 5. Below-the-Fold Interactive 5v5 Rosters & Live Match Stats (RIB.gg Pattern) */}
+      <section className="rosters-below-map" aria-label="Interactive 5v5 rosters">
+        <div className="rosters-below-head">
+          <span className="eyebrow mono">5v5 ROSTERS · HOVER TO TRACK ON MAP</span>
+          <div className="live-telemetry mono" aria-label="Live interpolated telemetry">
+            <span><strong>ALIVE</strong> {liveTelemetry.alive}</span>
+            <span><strong>VISION</strong> {liveTelemetry.vision}</span>
+            <span><strong>FWD</strong> {liveTelemetry.forward}</span>
+          </div>
+        </div>
+        <div className="rosters-two-col">
+          {(['blue', 'red'] as const).map((side) => (
+            <div key={side} className={`side-lineup ${side}`} aria-label={`${side} players`}>
+              <div className="lineup-header">
+                <span className="eyebrow mono">{side === 'blue' ? `● ${clip.blueTeam.name}` : `◆ ${clip.redTeam.name}`}</span>
+              </div>
+              {lineups.filter((player) => player.side === side).map((player) => {
+                const token = tokens.find((item) => item.id === player.id);
+                const setupGap = showSetupCallout ? setupGapById.get(player.id) : undefined;
+                const isDeadNow = Boolean(token && !token.alive);
+                const isNoSmite = isDeadNow && player.role === 'JGL' && Boolean(focusPit && showSetupCallout);
+                return (
+                  <button
+                    key={player.id}
+                    type="button"
+                    disabled={!token}
+                    aria-pressed={selectedPlayerId === player.id}
+                    aria-label={`${side} ${player.role} · ${player.name} · ${player.champion}`}
+                    data-active={activePlayerId === player.id}
+                    data-late={Boolean(setupGap?.alive)}
+                    data-dead={isDeadNow}
+                    onMouseEnter={() => { if (token) setHoveredPlayerId(player.id); }}
+                    onMouseLeave={() => setHoveredPlayerId(null)}
+                    onClick={() => togglePlayer(player.id)}
+                  >
+                    <span className="role-col" title={player.role}><RoleIcon role={player.role} /></span>
+                    <strong>{player.champion}</strong>
+                    <small>{player.name}</small>
+                    {isDeadNow ? (
+                      <span className="status-badge dead mono">{isNoSmite ? 'NO SMITE' : 'DEAD'}</span>
+                    ) : setupGap?.alive ? (
+                      <span className="status-badge late mono" title={`${(setupGap.distanceToPit / 1000).toFixed(1)}k units from pit`}>
+                        {formatWalkTimeShort(setupGap.distanceToPit)} LATE
+                      </span>
+                    ) : null}
+                    {token && <span className="kd-col mono">{token.kills}/{token.deaths}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };
